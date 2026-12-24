@@ -176,11 +176,12 @@ export function cleanAddress(raw: unknown): Address {
 
 export function addressReady(address: Address) {
   return Boolean(
-    address.name &&
+    address.name.length >= 2 &&
       address.cep.length === 8 &&
-      address.street &&
+      address.street.length >= 2 &&
       address.number &&
-      address.city &&
+      address.district.length >= 2 &&
+      address.city.length >= 2 &&
       address.uf.length === 2 &&
       address.whatsapp.replace(/\D/g, "").length >= 10,
   );

@@ -7,7 +7,7 @@
  * produção.
  */
 
-import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { db } from "./db";
 import { HttpError } from "./http";
 import { credentialState, mpPaymentUrl, mpRequest } from "./pay";
@@ -88,7 +88,7 @@ export function nfeloConfig() {
   return { ok: true as const, key, ambiente: key.startsWith("sk_live_") ? (1 as const) : (2 as const) };
 }
 
-/** Código do produto no NFelo. Sem mapa, usa o id do catálogo (ex.: `escova`). */
+/** Código do produto no NFelo. Sem mapa, usa o id do catálogo (ex.: `p1`). */
 function productCode(id: string) {
   const raw = env("NFELO_PRODUCT_CODES");
   if (raw) {
@@ -100,6 +100,25 @@ function productCode(id: string) {
     }
   }
   return id;
+}
+
+function retryAfterSeconds(value: string | null) {
+  if (!value) return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  const seconds = Number(trimmed);
+  if (Number.isFinite(seconds) && seconds >= 0) return Math.ceil(seconds);
+  const date = Date.parse(trimmed);
+  if (!Number.isFinite(date)) return null;
+  return Math.max(0, Math.ceil((date - Date.now()) / 1000));
+}
+
+/** UUID determinístico por operação e estado local: retry após timeout reusa a chave. */
+function actionKey(invoice: InvoiceRecord, action: "reprocess" | "cancel") {
+  const hash = createHash("sha256")
+    .update(`${invoice.id}:${action}:${invoice.updatedAt}`)
+    .digest("hex");
+  return `${hash.slice(0, 8)}-${hash.slice(8, 12)}-4${hash.slice(13, 16)}-a${hash.slice(17, 20)}-${hash.slice(20, 32)}`;
 }
 
 async function nfelo(method: string, path: string, body?: unknown, idempotencyKey = "") {
@@ -133,6 +152,14 @@ async function nfelo(method: string, path: string, body?: unknown, idempotencyKe
   }
   // Em 502 o NFelo devolve o envelope da nota (com cStat/xMotivo da SEFAZ).
   if (!response.ok && !(response.status === 502 && typeof data.id === "string")) {
+    if (response.status === 429) {
+      const wait = retryAfterSeconds(response.headers.get("retry-after"));
+      const detail =
+        wait != null
+          ? `Limite do NFelo atingido. Tente novamente em ${wait}s.`
+          : "Limite do NFelo atingido. Tente novamente em instantes.";
+      throw new HttpError(429, "nfelo_rate", detail);
+    }
     const detail =
       typeof data.error === "string"
         ? data.error
@@ -143,7 +170,6 @@ async function nfelo(method: string, path: string, body?: unknown, idempotencyKe
       response.status === 401 ? "nfelo_auth"
       : response.status === 402 ? "nfelo_billing"
       : response.status === 422 ? "nfelo_invalid"
-      : response.status === 429 ? "nfelo_rate"
       : "nfelo_gateway";
     throw new HttpError(response.status === 422 ? 422 : 502, code, detail.slice(0, 300));
   }
@@ -173,23 +199,26 @@ function int(value: unknown) {
 
 /** Grava o que o NFelo devolveu (POST, GET ou reprocess). */
 async function applyEnvelope(invoiceId: string, data: Record<string, unknown>) {
-  const status = typeof data.status === "string" ? data.status : "";
+  const status = typeof data.status === "string" && data.status ? data.status : null;
   await db.run(
     `UPDATE invoices SET
        nfelo_id=COALESCE(?,nfelo_id), status=COALESCE(?,status),
        serie=COALESCE(?,serie), number=COALESCE(?,number),
        access_key=COALESCE(?,access_key), protocol=COALESCE(?,protocol),
-       c_stat=COALESCE(?,c_stat), x_motivo=COALESCE(?,x_motivo),
+       c_stat=CASE WHEN ? IS NOT NULL THEN ? ELSE c_stat END,
+       x_motivo=CASE WHEN ? IS NOT NULL THEN ? ELSE x_motivo END,
        issued_at=COALESCE(?,issued_at), updated_at=?
      WHERE id=?`,
     [
       typeof data.id === "string" ? data.id : null,
-      status || null,
+      status,
       int(data.serie),
       int(data.number),
       str(data.accessKey),
       str(data.protocol),
+      status,
       str(data.cStat),
+      status,
       str(data.xMotivo),
       str(data.issuedAt),
       new Date().toISOString(),
@@ -231,16 +260,23 @@ export function documentValid(value: string) {
   return value.length === 11 ? cpfValid(value) : cnpjValid(value);
 }
 
+interface SefazPayment {
+  forma: string;
+  condicao: "0" | "1";
+}
+
 /** Forma de pagamento da SEFAZ a partir do pagamento do Mercado Pago. */
-function sefazPayment(payment: Record<string, unknown> | null) {
-  if (!payment) return "";
+function sefazPayment(payment: Record<string, unknown> | null): SefazPayment | null {
+  if (!payment) return null;
   const method = String(payment.payment_method_id || "");
   const type = String(payment.payment_type_id || "");
-  if (method === "pix") return "17";
-  if (type === "credit_card") return "03";
-  if (type === "debit_card") return "04";
-  if (type === "ticket") return "15";
-  return "99";
+  let forma = "99";
+  if (method === "pix") forma = "17";
+  else if (type === "credit_card") forma = "03";
+  else if (type === "debit_card") forma = "04";
+  else if (type === "ticket") forma = "15";
+  const installments = Math.floor(Number(payment.installments) || 1);
+  return { forma, condicao: installments > 1 ? "1" : "0" };
 }
 
 async function mercadoPagoPayment(order: OrderRecord) {
@@ -285,12 +321,34 @@ function parse<T>(value: string, fallback: T): T {
   }
 }
 
-function invoiceBody(order: OrderRecord, document: string, sefazForm: string) {
+function recipientField(value: unknown, min: number, max: number, label: string) {
+  const text = String(value ?? "").replace(/\s+/g, " ").trim();
+  if (text.length < min || text.length > max) {
+    throw new HttpError(422, "invoice_address", `${label} inválido para a NF-e.`);
+  }
+  return text;
+}
+
+function invoiceBody(order: OrderRecord, document: string, sefaz: SefazPayment | null) {
   const lines = parse<Line[]>(order.itemsJson, []);
   if (!lines.length) throw new HttpError(422, "invoice_items", "Pedido sem itens.");
   const address = parse<Address>(order.addressJson, {});
-  if (!address.city || !address.uf || !address.street || !address.number || !address.cep) {
-    throw new HttpError(422, "invoice_address", "Endereço do pedido incompleto.");
+  const nome = recipientField(order.name, 2, 60, "Nome do destinatário");
+  const logradouro = recipientField(address.street, 2, 60, "Logradouro");
+  const numero = recipientField(address.number, 1, 60, "Número");
+  const complementRaw = String(address.complement ?? "").trim();
+  const complemento = complementRaw
+    ? recipientField(complementRaw, 1, 60, "Complemento")
+    : "";
+  const bairro = recipientField(address.district, 2, 60, "Bairro");
+  const cidade = recipientField(address.city, 2, 60, "Cidade");
+  const uf = String(address.uf ?? "").trim().toUpperCase();
+  if (!/^[A-Z]{2}$/.test(uf)) {
+    throw new HttpError(422, "invoice_address", "UF inválida para a NF-e.");
+  }
+  const cep = String(address.cep ?? "").replace(/\D/g, "");
+  if (!/^\d{8}$/.test(cep)) {
+    throw new HttpError(422, "invoice_address", "CEP inválido para a NF-e.");
   }
   // O NFelo não tem campo de desconto: o cupom entra rateado no preço unitário.
   const factor =
@@ -307,30 +365,33 @@ function invoiceBody(order: OrderRecord, document: string, sefazForm: string) {
     productsCents += unitCents * quantity;
     return { codigo: productCode(line.id), quantidade: quantity, valorUnitario: unitCents / 100 };
   });
-  const telefone = order.whatsapp.replace(/\D/g, "");
+  const rawPhone = String(order.whatsapp ?? "").replace(/\D/g, "");
+  const telefone = /^\d{6,14}$/.test(rawPhone) ? rawPhone : "";
   const body: Record<string, unknown> = {
     natOp: "VENDA",
     indFinal: "consumidor_final",
     destinatario: {
-      nome: order.name.slice(0, 60),
+      nome,
       cpfCnpj: document,
       indIEDest: "nao_contribuinte",
       ...(telefone ? { telefone } : {}),
       endereco: {
-        logradouro: address.street.slice(0, 60),
-        numero: address.number.slice(0, 60),
-        ...(address.complement ? { complemento: address.complement.slice(0, 60) } : {}),
-        bairro: (address.district || "Centro").slice(0, 60),
-        cep: address.cep.replace(/\D/g, ""),
-        cidade: address.city,
-        uf: address.uf.toUpperCase(),
+        logradouro,
+        numero,
+        ...(complemento ? { complemento } : {}),
+        bairro,
+        cep,
+        cidade,
+        uf,
       },
     },
     itens,
   };
   // Sem forma conhecida, o NFelo monta o pagamento padrão com o total da nota.
-  if (sefazForm) {
-    body.pagamento = [{ forma: sefazForm, valor: productsCents / 100, condicao: "0" }];
+  if (sefaz) {
+    body.pagamento = [
+      { forma: sefaz.forma, valor: productsCents / 100, condicao: sefaz.condicao },
+    ];
   }
   return body;
 }
@@ -358,7 +419,12 @@ export async function emitInvoice(orderId: string, documentInput = "") {
   if (existing?.nfelo_id) {
     if (existing.status === "rejected" || existing.status === "error") {
       // Mesma série e número; recalcula tributos com o cadastro atual.
-      const data = await nfelo("POST", `/invoices/${existing.nfelo_id}/reprocess`);
+      const data = await nfelo(
+        "POST",
+        `/invoices/${existing.nfelo_id}/reprocess`,
+        undefined,
+        actionKey(mapInvoice(existing), "reprocess"),
+      );
       return applyEnvelope(existing.id, data);
     }
     if (existing.status === "cancelled") {
@@ -427,7 +493,12 @@ export async function cancelInvoice(orderId: string, justificativa: string) {
   if (!invoice?.nfeloId || invoice.status !== "authorized") {
     throw new HttpError(409, "invoice_state", "Só nota autorizada pode ser cancelada.");
   }
-  const data = await nfelo("POST", `/invoices/${invoice.nfeloId}/cancelamento`, { justificativa: reason });
+  const data = await nfelo(
+    "POST",
+    `/invoices/${invoice.nfeloId}/cancelamento`,
+    { justificativa: reason },
+    actionKey(invoice, "cancel"),
+  );
   // O cancelamento é assíncrono; o status final chega por webhook ou sincronização.
   return applyEnvelope(invoice.id, { ...data, id: undefined });
 }
@@ -457,28 +528,48 @@ const EVENT_STATUS: Record<string, InvoiceStatus> = {
   "invoice.cancelled": "cancelled",
 };
 
+function canApplyInvoiceStatus(current: string, incoming: InvoiceStatus) {
+  if (current === "cancelled") return false;
+  if (current === "authorized") return incoming === "authorized" || incoming === "cancelled";
+  return true;
+}
+
 export async function applyWebhook(raw: string) {
-  const body = JSON.parse(raw) as {
-    id?: unknown;
-    type?: unknown;
-    data?: Record<string, unknown>;
-  };
-  const data = body.data && typeof body.data === "object" ? body.data : {};
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new HttpError(400, "webhook_payload", "JSON inválido.");
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new HttpError(400, "webhook_payload", "Payload inválido.");
+  }
+  const body = parsed as { id?: unknown; type?: unknown; data?: unknown };
+  const data =
+    body.data && typeof body.data === "object" && !Array.isArray(body.data)
+      ? (body.data as Record<string, unknown>)
+      : {};
   if (data.test === true) return { test: true };
   const eventId = typeof body.id === "string" ? body.id : "";
   const type = typeof body.type === "string" ? body.type : "";
   const nfeloId = typeof data.invoice_id === "string" ? data.invoice_id : "";
   if (!eventId || !type) throw new HttpError(400, "webhook_payload");
 
-  await db.run(
+  const inserted = await db.run(
     `INSERT OR IGNORE INTO invoice_events (event_id,type,nfelo_id,payload) VALUES (?,?,?,?)`,
     [eventId, type, nfeloId || null, raw],
   );
+  if (!inserted.changes) return { applied: false, duplicate: true };
   const status = EVENT_STATUS[type];
   if (!status || !nfeloId) return { applied: false };
   const row = await db.first<InvoiceRow>(`SELECT ${COLUMNS} FROM invoices WHERE nfelo_id=?`, [nfeloId]);
   if (!row) return { applied: false };
-  // Reaplicar o mesmo evento é inofensivo: grava os mesmos valores.
+  const ambiente = int(data.ambiente);
+  if (ambiente !== 1 && ambiente !== 2) return { applied: false };
+  if (ambiente !== row.ambiente) return { applied: false };
+  const series = int(data.series);
+  if (row.serie != null && series != null && row.serie !== series) return { applied: false };
+  if (!canApplyInvoiceStatus(row.status, status)) return { applied: false };
   await applyEnvelope(row.id, {
     status,
     accessKey: data.access_key,

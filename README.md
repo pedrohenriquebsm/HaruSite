@@ -130,7 +130,7 @@ admin, na página do pedido (bloco "Nota fiscal"): emitir, sincronizar e cancela
 | --- | --- |
 | `NFELO_API_KEY` | `sk_test_…` emite em homologação (sem valor fiscal); `sk_live_…` em produção. |
 | `NFELO_WEBHOOK_SECRET` | Segredo do webhook, em Integrações → Webhook no NFelo. |
-| `NFELO_PRODUCT_CODES` | Opcional. JSON `{"escova":"COD"}` com o código do produto no NFelo; sem ele, vai o id do catálogo. |
+| `NFELO_PRODUCT_CODES` | Opcional. JSON com o código do produto no NFelo, ex.: `{"p1":"COD","p2":"COD","p4":"COD"}`; sem ele, vai o id do catálogo (`p1`, `p2`, `p4`). |
 
 Webhook: `https://harunaturais.com.br/api/nfelo/webhook` (eventos
 `invoice.authorized`, `invoice.rejected`, `invoice.cancelled`).

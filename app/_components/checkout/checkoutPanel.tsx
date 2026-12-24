@@ -407,11 +407,12 @@ export default function CheckoutPanel({
     const cep = address.cep.replace(/\D/g, "");
     const uf = address.uf.trim().toUpperCase();
     if (
-      !address.name.trim() ||
+      address.name.trim().length < 2 ||
       cep.length !== 8 ||
-      !address.street.trim() ||
+      address.street.trim().length < 2 ||
       !address.number.trim() ||
-      !address.city.trim() ||
+      address.district.trim().length < 2 ||
+      address.city.trim().length < 2 ||
       uf.length !== 2
     ) {
       fail(t("check.addrErr"));
