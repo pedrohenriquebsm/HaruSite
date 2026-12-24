@@ -130,7 +130,7 @@ export default function ProductPage({
                     onClick={() => handleThumbClick(i)}
                     aria-label={`Foto ${i + 1}`}
                     aria-current={i === active ? "true" : undefined}
-                    className={`aspect-square overflow-hidden rounded-[0.7rem] bg-ivory p-0 transition-opacity duration-300 hover:opacity-100 focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-[3px] focus-visible:outline-olive-deep ${
+                    className={`relative block aspect-square overflow-hidden rounded-[0.7rem] bg-ivory p-0 transition-opacity duration-300 hover:opacity-100 focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-[3px] focus-visible:outline-olive-deep ${
                       i === active
                         ? "opacity-100 outline outline-1 outline-offset-[3px] outline-olive/70"
                         : "opacity-[0.58]"

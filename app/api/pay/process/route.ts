@@ -60,22 +60,20 @@ export async function POST(request: Request) {
       data.shipping && typeof data.shipping === "object"
         ? (data.shipping as Record<string, unknown>)
         : {};
+    const serviceId = String(shippingInput.serviceId || "");
+    // Sem serviço de envio escolhido o pedido não sai: antes a loja cobrava só os produtos.
+    if (!serviceId) throw new PayError("shipping");
     const base = quoteOrder(data.items, String(data.coupon || ""), state.live);
     const rate = await selectedShipping(
       address.cep,
       address.uf,
       catalogQuoteItems(base.lines),
-      String(shippingInput.serviceId || ""),
+      serviceId,
       true,
     );
     const snapshot = quoteSnapshot(rate);
 
-    const order = quoteOrder(
-      data.items,
-      String(data.coupon || ""),
-      state.live,
-      rate.priceCents,
-    );
+    const order = quoteOrder(data.items, String(data.coupon || ""), state.live, rate.priceCents);
     const form =
       data.formData && typeof data.formData === "object"
         ? (data.formData as Record<string, unknown>)
@@ -139,12 +137,16 @@ export async function POST(request: Request) {
       live: state.live,
     });
   } catch (err) {
+    // Só o código e o detalhe público do erro: nada do cartão nem do comprador.
     if (err instanceof PayError) {
+      console.warn("pay/process recusado:", err.code, err.detail);
       return NextResponse.json(payErrorBody(err), { status: err.status });
     }
     if (err instanceof HttpError) {
+      console.warn("pay/process recusado:", err.status, err.code);
       return NextResponse.json(errorBody(err), { status: err.status });
     }
+    console.error("pay/process falhou:", err instanceof Error ? err.message : err);
     return NextResponse.json({ ok: false, error: "gateway" }, { status: 500 });
   }
 }

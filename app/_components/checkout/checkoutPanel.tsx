@@ -107,6 +107,21 @@ async function post(path: string, body: unknown): Promise<Record<string, unknown
   return { ...data, _status: response.status };
 }
 
+// Motivos de recusa do Mercado Pago que o comprador consegue resolver sozinho.
+const REJECT_KEYS: Record<string, string> = {
+  cc_rejected_insufficient_amount: "check.rejFunds",
+  cc_rejected_bad_filled_security_code: "check.rejCode",
+  cc_rejected_bad_filled_date: "check.rejDate",
+  cc_rejected_bad_filled_card_number: "check.rejData",
+  cc_rejected_bad_filled_other: "check.rejData",
+  cc_rejected_call_for_authorize: "check.rejCall",
+  cc_rejected_card_disabled: "check.rejCall",
+  cc_rejected_high_risk: "check.rejRisk",
+  cc_rejected_blacklist: "check.rejRisk",
+  cc_rejected_max_attempts: "check.rejRisk",
+  cc_rejected_duplicated_payment: "check.rejDup",
+};
+
 export default function CheckoutPanel({
   items,
   onBack,
@@ -124,6 +139,7 @@ export default function CheckoutPanel({
   const [whatsapp, setWhatsapp] = useState(initial?.whatsapp || "");
   const [address, setAddress] = useState<AddressForm>(initial?.address || emptyAddress);
   const [linkSent, setLinkSent] = useState(false);
+  const [code, setCode] = useState("");
   const [saveData, setSaveData] = useState(true);
   const [coupon, setCoupon] = useState("");
   const [applied, setApplied] = useState("");
@@ -134,7 +150,22 @@ export default function CheckoutPanel({
   const [shippingLive, setShippingLive] = useState(false);
   const [quoting, setQuoting] = useState(false);
   const [quoteError, setQuoteError] = useState("");
-  const [note, setNote] = useState("");
+  const [shipTry, setShipTry] = useState(0);
+  const [note, setNoteText] = useState("");
+  const [noteErr, setNoteErr] = useState(false);
+  const noteRef = useRef<HTMLParagraphElement>(null);
+  // Aviso comum (cinza) ou erro (vermelho, lido pelo leitor de tela).
+  const setNote = useCallback((text: string) => {
+    setNoteText(text);
+    setNoteErr(false);
+  }, []);
+  const fail = useCallback((text: string) => {
+    setNoteText(text);
+    setNoteErr(true);
+  }, []);
+  useEffect(() => {
+    if (noteErr && note) noteRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [note, noteErr]);
   const [busy, setBusy] = useState(false);
   const [pendingId, setPendingId] = useState("");
   const brick = useRef<{ unmount: () => void } | null>(null);
@@ -143,6 +174,14 @@ export default function CheckoutPanel({
 
   const payloadItems = items.map((line) => ({ id: line.id, qty: line.qty }));
   const shippingItems = items.map((line) => ({ slug: line.slug, qty: line.qty }));
+  const cartKey = items.map((line) => `${line.slug}:${line.qty}`).join("|");
+
+  const applyProfile = useCallback((profile: AccountProfile) => {
+    const next = profileFields(profile);
+    setEmail(next.email);
+    setWhatsapp(next.whatsapp);
+    setAddress(next.address);
+  }, []);
 
   function setField(key: keyof AddressForm, value: string) {
     setAddress((prev) => ({ ...prev, [key]: value }));
@@ -151,29 +190,6 @@ export default function CheckoutPanel({
   function shippingFor(cep: string, uf: string) {
     if (!shippingId) return undefined;
     return { cep, uf, serviceId: shippingId };
-  }
-
-  async function loadRates(cep: string, uf: string): Promise<FreteRate[]> {
-    const seq = quoteSeq.current + 1;
-    quoteSeq.current = seq;
-    setQuoting(true);
-    setQuoteError("");
-    setRates([]);
-    setShippingId("");
-    try {
-      const quote = await quoteFrete(cep, uf, shippingItems);
-      if (quoteSeq.current !== seq) return [];
-      setRates(quote.rates);
-      setShippingLive(quote.live);
-      setShippingId(quote.rates[0]?.id || "");
-      if (quote.rates.length === 0) setQuoteError("ship.none");
-      return quote.rates;
-    } catch {
-      if (quoteSeq.current === seq) setQuoteError("ship.err");
-      return [];
-    } finally {
-      if (quoteSeq.current === seq) setQuoting(false);
-    }
   }
 
   function changeCep(value: string) {
@@ -186,13 +202,13 @@ export default function CheckoutPanel({
   async function lookupCep() {
     const cep = address.cep.replace(/\D/g, "");
     if (cep.length !== 8) {
-      setNote(t("product.cepErr"));
+      fail(t("product.cepErr"));
       return;
     }
     setBusy(true);
     setNote("");
     try {
-      const response = await fetch(`/api/postal/${cep}`);
+      const response = await fetch(`/api/postal/${cep}`, { headers: { Accept: "application/json" } });
       const data = (await response.json().catch(() => null)) as {
         ok?: boolean;
         street?: string;
@@ -200,11 +216,14 @@ export default function CheckoutPanel({
         city?: string;
         state?: string;
       } | null;
-      if (!response.ok || !data?.ok) {
-        setNote(t(response.status === 404 ? "product.cepMiss" : "product.cepNet"));
+      if (response.status === 404) {
+        fail(t("product.cepMiss"));
         return;
       }
-      const uf = String(data.state || "").toUpperCase();
+      if (!response.ok || !data?.ok) {
+        fail(t("product.cepNet"));
+        return;
+      }
       setAddress((prev) => ({
         ...prev,
         cep,
@@ -213,9 +232,8 @@ export default function CheckoutPanel({
         city: data.city || prev.city,
         uf: data.state || prev.uf,
       }));
-      if (uf.length === 2) await loadRates(cep, uf);
     } catch {
-      setNote(t("product.cepNet"));
+      fail(t("product.cepNet"));
     } finally {
       setBusy(false);
     }
@@ -224,13 +242,13 @@ export default function CheckoutPanel({
   async function continueContact() {
     const digits = whatsapp.replace(/\D/g, "");
     if (digits.length < 10) {
-      setNote(t("check.whatsapp"));
+      fail(t("check.whatsappErr"));
       return;
     }
     if (account) {
       const accountEmail = account.email.trim().toLowerCase();
       if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(accountEmail)) {
-        setNote(t("check.emailErr"));
+        fail(t("check.emailErr"));
         return;
       }
       setEmail(accountEmail);
@@ -240,7 +258,7 @@ export default function CheckoutPanel({
       return;
     }
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim())) {
-      setNote(t("check.emailErr"));
+      fail(t("check.emailErr"));
       return;
     }
     setNote("");
@@ -253,14 +271,53 @@ export default function CheckoutPanel({
         lang,
       });
       if (!result.ok) {
-        if (result.error === "email") setNote(t("check.emailErr"));
-        else if (result.error === "whatsapp") setNote(t("check.whatsapp"));
-        else setNote(t("check.linkErr"));
+        if (result.error === "email") fail(t("check.emailErr"));
+        else if (result.error === "whatsapp") fail(t("check.whatsappErr"));
+        else fail(t("check.linkErr"));
         return;
       }
+      setCode("");
       setLinkSent(true);
     } catch {
-      setNote(t("check.linkErr"));
+      fail(t("check.linkErr"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function enterWithCode() {
+    const digits = code.replace(/\D/g, "");
+    if (digits.length !== 6) {
+      fail(t("check.codeErr"));
+      return;
+    }
+    setBusy(true);
+    setNote("");
+    try {
+      const result = await post("/api/auth/verify-code", {
+        email: email.trim().toLowerCase(),
+        code: digits,
+      });
+      if (!result.ok) {
+        fail(
+          t(
+            result.error === "expired"
+              ? "check.codeExpired"
+              : result.error === "locked" || result.error === "rate"
+                ? "check.codeLocked"
+                : "check.codeErr",
+          ),
+        );
+        return;
+      }
+      const profile = await refreshAccount();
+      setLinkSent(false);
+      setCode("");
+      setNote("");
+      if (profile) applyProfile(profile);
+      setStep("address");
+    } catch {
+      fail(t("check.linkErr"));
     } finally {
       setBusy(false);
     }
@@ -269,28 +326,41 @@ export default function CheckoutPanel({
   // Conta carregada depois (login por link em outra aba): preenche o checkout.
   useEffect(() => {
     if (!account) return;
-    const next = profileFields(account);
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setEmail(next.email);
-    setWhatsapp(next.whatsapp);
-    setAddress(next.address);
-  }, [account]);
+    applyProfile(account);
+  }, [account, applyProfile]);
 
   const checkSession = useCallback(async () => {
+    const typed = email.trim().toLowerCase();
+    if (!typed) return null;
+    try {
+      const response = await fetch("/api/account", {
+        headers: { Accept: "application/json" },
+        cache: "no-store",
+      });
+      if (!response.ok) return null;
+      const body = (await response.json().catch(() => null)) as
+        | { ok?: boolean; profile?: { email?: string } }
+        | null;
+      if (!body?.ok) return null;
+      // Só vale a sessão do e-mail digitado: outra conta aberta neste navegador não passa.
+      if ((body.profile?.email || "").trim().toLowerCase() !== typed) return null;
+    } catch {
+      return null;
+    }
     const profile = await refreshAccount();
     if (!profile) return null;
-    const next = profileFields(profile);
-    setEmail(next.email);
-    setWhatsapp(next.whatsapp);
-    setAddress(next.address);
+    if (profile.email.trim().toLowerCase() !== typed) return null;
+    applyProfile(profile);
     setLinkSent(false);
+    setCode("");
     setNote("");
     setStep("address");
     return profile;
-  }, [refreshAccount]);
+  }, [email, refreshAccount, applyProfile, setNote]);
 
   useEffect(() => {
-    if (!linkSent || account) return;
+    if (!linkSent) return;
     let cancelled = false;
     let checking = false;
     const run = async () => {
@@ -307,9 +377,33 @@ export default function CheckoutPanel({
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [linkSent, account, checkSession]);
+  }, [linkSent, checkSession]);
 
-  async function continueAddress() {
+  async function switchEmail() {
+    setBusy(true);
+    try {
+      await post("/api/auth/logout", {});
+    } catch {
+      /* a sessão expira sozinha */
+    }
+    await refreshAccount();
+    setBusy(false);
+    setEmail("");
+    setWhatsapp("");
+    setAddress(emptyAddress);
+    setLinkSent(false);
+    setCode("");
+    setRates([]);
+    setShippingId("");
+    setQuoteError("");
+    setSummary(null);
+    setTotal(null);
+    setApplied("");
+    setNote("");
+    setStep("contact");
+  }
+
+  function continueAddress() {
     const cep = address.cep.replace(/\D/g, "");
     const uf = address.uf.trim().toUpperCase();
     if (
@@ -320,17 +414,17 @@ export default function CheckoutPanel({
       !address.city.trim() ||
       uf.length !== 2
     ) {
-      setNote(t("check.addrErr"));
+      fail(t("check.addrErr"));
       return;
     }
     setAddress((prev) => ({ ...prev, cep, uf }));
     setNote("");
-    if (!shippingId || rates.length === 0) {
-      const next = await loadRates(cep, uf);
-      if (next.length === 0) return;
-      setNote("");
-      return;
-    }
+    setRates([]);
+    setShippingId("");
+    setQuoteError("");
+    setQuoting(true);
+    setSummary(null);
+    setTotal(null);
     setStep("pay");
     track({
       kind: "checkout",
@@ -363,21 +457,48 @@ export default function CheckoutPanel({
       });
       if (!quote.ok) {
         setApplied("");
-        setNote(t("check.couponErr"));
+        fail(t("check.couponErr"));
         return;
       }
       setApplied(String(quote.code || ""));
       applySummary(quote);
       setNote(quote.code ? t("check.couponOk") : "");
     } catch {
-      setNote(t("check.payOff"));
+      fail(t("check.payOff"));
     } finally {
       setBusy(false);
     }
   }
 
+  // Opções de envio do endereço confirmado. A mais barata já vem marcada.
   useEffect(() => {
     if (step !== "pay") return;
+    let gone = false;
+    const seq = quoteSeq.current + 1;
+    quoteSeq.current = seq;
+    quoteFrete(address.cep, address.uf.trim().toUpperCase(), shippingItems)
+      .then((quote) => {
+        if (gone || quoteSeq.current !== seq) return;
+        const sorted = [...quote.rates].sort((a, b) => a.price - b.price);
+        setRates(sorted);
+        setShippingLive(quote.live);
+        setShippingId(sorted[0]?.id || "");
+        if (sorted.length === 0) setQuoteError("ship.none");
+      })
+      .catch(() => {
+        if (!gone && quoteSeq.current === seq) setQuoteError("ship.err");
+      })
+      .finally(() => {
+        if (!gone && quoteSeq.current === seq) setQuoting(false);
+      });
+    return () => {
+      gone = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [step, address.cep, address.uf, cartKey, shipTry]);
+
+  useEffect(() => {
+    if (step !== "pay" || !shippingId) return;
     let gone = false;
     const boxId = "haru-pay-brick";
 
@@ -392,11 +513,11 @@ export default function CheckoutPanel({
       ]);
       if (gone) return;
       if (!config.ok || !config.publicKey) {
-        setNote(t(config.error === "confirm_live" ? "check.payErr" : "check.payNoKey"));
+        fail(t(config.error === "confirm_live" ? "check.payErr" : "check.payNoKey"));
         return;
       }
       if (!quote.ok) {
-        setNote(t("check.payErr"));
+        fail(t("check.payErr"));
         return;
       }
       applySummary(quote);
@@ -421,7 +542,12 @@ export default function CheckoutPanel({
         },
         callbacks: {
           onReady: () => {},
-          onError: () => setNote(t("check.payErr")),
+          // O Brick avisa erros de digitação como "non_critical" e mostra ele mesmo;
+          // só falha de verdade (formulário não carrega) vira aviso nosso.
+          onError: (error?: { type?: string }) => {
+            console.warn("Payment Brick:", error);
+            if (error?.type === "critical") fail(t("check.payErr"));
+          },
           onSubmit: async ({ formData }: { formData: Record<string, unknown> }) => {
             const digits = whatsapp.replace(/\D/g, "");
             const orderAddress = { ...address, whatsapp: digits };
@@ -445,19 +571,30 @@ export default function CheckoutPanel({
               coupon: applied,
               whatsapp: digits,
               address: orderAddress,
-              shipping: { serviceId: shippingId },
+              shipping: {
+                cep: address.cep.replace(/\D/g, ""),
+                uf: address.uf.trim().toUpperCase(),
+                serviceId: shippingId,
+              },
               formData,
               sessionId: sessionId(),
               idempotencyKey: crypto.randomUUID(),
             });
             if (payment._status === 401 || payment.error === "auth") {
-              setNote(t("check.authErr"));
+              await refreshAccount();
+              fail(t("check.authErr"));
               setLinkSent(false);
               setStep("contact");
               throw new Error("auth");
             }
             if (!payment.ok || payment.status === "rejected" || !payment.id) {
-              setNote(t(payment.status === "rejected" ? "check.payRejected" : "check.payErr"));
+              const key =
+                payment.error === "shipping"
+                  ? "ship.err"
+                  : payment.status === "rejected"
+                    ? REJECT_KEYS[String(payment.status_detail || "")] || "check.payRejected"
+                    : "check.payErr";
+              fail(t(key));
               throw new Error("rejected");
             }
             if (payment.status === "approved") {
@@ -481,7 +618,7 @@ export default function CheckoutPanel({
     }
 
     mount().catch(() => {
-      if (!gone) setNote(t("check.payErr"));
+      if (!gone) fail(t("check.payErr"));
     });
 
     return () => {
@@ -489,7 +626,7 @@ export default function CheckoutPanel({
       brick.current?.unmount();
       brick.current = null;
     };
-    // O brick remonta quando o cupom aplicado muda. O endereço já foi confirmado.
+    // O brick remonta quando o cupom ou o envio mudam: o valor cobrado muda junto.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [step, applied, shippingId]);
 
@@ -505,7 +642,7 @@ export default function CheckoutPanel({
         setNote(t("check.done"));
         onPaid();
       } else if (body.status === "rejected" || body.status === "cancelled") {
-        setNote(t("check.payRejected"));
+        fail(t("check.payRejected"));
       }
     }, 5000);
 
@@ -518,7 +655,12 @@ export default function CheckoutPanel({
         });
         const controller = await mp.bricks().create("statusScreen", "haru-pay-brick", {
           initialization: { paymentId: pendingId },
-          callbacks: { onReady: () => {}, onError: () => setNote(t("check.payErr")) },
+          callbacks: {
+            onReady: () => {},
+            onError: (error?: { type?: string }) => {
+              if (error?.type === "critical") fail(t("check.payErr"));
+            },
+          },
         });
         if (gone) controller.unmount();
         else brick.current = controller;
@@ -535,6 +677,21 @@ export default function CheckoutPanel({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendingId, step]);
+
+  const noteBox = (
+    <p
+      ref={noteRef}
+      className={
+        noteErr
+          ? "text-xs text-error bg-error/10 border border-error/20 rounded px-3 py-2"
+          : "text-xs font-light text-muted bg-black/5 border border-black/10 rounded px-3 py-2"
+      }
+      role={noteErr ? "alert" : "status"}
+      hidden={!note}
+    >
+      {note}
+    </p>
+  );
 
   if (step === "done") {
     return (
@@ -561,14 +718,36 @@ export default function CheckoutPanel({
   return (
     <form onSubmit={(event) => event.preventDefault()} noValidate className="flex flex-col gap-4 text-sm">
       <p className="text-xs font-light text-muted">{t("check.lead")}</p>
-      {note && (
-        <p className="text-xs text-error bg-error/10 border border-error/20 rounded px-3 py-2">
-          {note}
-        </p>
+      {step === "contact" && account && (
+        <fieldset className="flex flex-col gap-3">
+          <p className="font-display text-xl font-medium text-olive-deep">
+            {t("check.signedAs", { email: account.email })}
+          </p>
+          <button
+            type="button"
+            className="btn rounded-none border-olive-deep bg-olive-deep text-white font-light tracking-widest uppercase text-xs w-full mt-2"
+            onClick={() => {
+              setNote("");
+              setStep("address");
+            }}
+          >
+            {t("check.continue")}
+          </button>
+          <button
+            type="button"
+            className="btn rounded-none btn-ghost btn-sm text-xs uppercase tracking-widest font-light text-muted"
+            onClick={() => void switchEmail()}
+            disabled={busy}
+          >
+            {t("check.otherEmail")}
+          </button>
+          {noteBox}
+        </fieldset>
       )}
 
       {step === "contact" &&
-        (linkSent && !account ? (
+        !account &&
+        (linkSent ? (
           <fieldset className="flex flex-col gap-3">
             <p className="font-display text-xl font-medium text-olive-deep">
               {t("check.linkTitle")}
@@ -576,12 +755,42 @@ export default function CheckoutPanel({
             <p className="text-sm font-light leading-relaxed text-text">
               {t("check.linkSent", { email: email.trim().toLowerCase() })}
             </p>
+            <div className="flex min-w-0 flex-col">
+              <label htmlFor="checkCode" className={LABEL_CLASS}>
+                {t("check.code")}
+              </label>
+              <input
+                id="checkCode"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                maxLength={6}
+                placeholder="000000"
+                value={code}
+                onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    void enterWithCode();
+                  }
+                }}
+                className={`${INPUT_CLASS} w-full`}
+              />
+            </div>
+            <button
+              type="button"
+              className="btn rounded-none border-olive-deep bg-olive-deep text-white font-light tracking-widest uppercase text-xs w-full mt-2"
+              onClick={() => void enterWithCode()}
+              disabled={busy}
+            >
+              {t("check.codeGo")}
+            </button>
             <p className="text-xs uppercase tracking-widest text-muted">
               {t("check.linkWait")}
             </p>
             <button
               type="button"
-              className="btn rounded-none border-olive-deep bg-olive-deep text-white font-light tracking-widest uppercase text-xs w-full mt-2"
+              disabled={busy}
+              className="btn rounded-none btn-outline border-olive-deep text-olive-deep font-light tracking-widest uppercase text-xs w-full"
               onClick={() => void checkSession()}
             >
               {t("check.linkCheck")}
@@ -591,11 +800,13 @@ export default function CheckoutPanel({
               className="btn rounded-none btn-ghost btn-sm text-xs uppercase tracking-widest font-light text-muted"
               onClick={() => {
                 setLinkSent(false);
+                setCode("");
                 setNote("");
               }}
             >
               {t("check.linkChange")}
             </button>
+            {noteBox}
           </fieldset>
         ) : (
           <fieldset className="flex flex-col gap-3">
@@ -609,9 +820,8 @@ export default function CheckoutPanel({
                 autoComplete="email"
                 placeholder={t("check.emailPh")}
                 value={email}
-                readOnly={Boolean(account)}
                 onChange={(event) => setEmail(event.target.value)}
-                className={`${INPUT_CLASS} w-full${account ? " opacity-70" : ""}`}
+                className={`${INPUT_CLASS} w-full`}
               />
             </div>
             <div className="flex min-w-0 flex-col">
@@ -636,6 +846,7 @@ export default function CheckoutPanel({
             >
               {t("check.continue")}
             </button>
+            {noteBox}
           </fieldset>
         ))}
 
@@ -675,7 +886,7 @@ export default function CheckoutPanel({
                 onClick={lookupCep}
                 className="btn rounded-none btn-outline border-olive-deep text-olive-deep text-xs uppercase tracking-widest font-light"
               >
-                {t("product.cepGo")}
+                {t("check.cepGo")}
               </button>
             </div>
           </div>
@@ -757,8 +968,25 @@ export default function CheckoutPanel({
               />
             </div>
           </div>
+          <button
+            type="button"
+            className="btn rounded-none border-olive-deep bg-olive-deep text-white font-light tracking-widest uppercase text-xs w-full mt-2"
+            onClick={continueAddress}
+          >
+            {t("check.continue")}
+          </button>
+          {noteBox}
+        </fieldset>
+      )}
+
+      {step === "pay" && (
+        <fieldset className="flex flex-col gap-3">
+          <p className="font-display text-xl font-medium text-olive-deep">
+            {t("check.pay")}
+          </p>
+          <p className="text-xs font-light text-muted leading-relaxed">{t("check.payHint")}</p>
           {(quoting || quoteError || rates.length > 0) && (
-            <div className="flex flex-col gap-2 border-t border-black/10 pt-3">
+            <div className="flex flex-col gap-2 border-y border-black/10 py-3">
               <p className="text-xs uppercase tracking-widest text-muted">
                 {t("ship.options")}
               </p>
@@ -771,9 +999,13 @@ export default function CheckoutPanel({
                   <button
                     type="button"
                     className="btn rounded-none btn-ghost btn-xs text-xs uppercase tracking-widest"
-                    onClick={() =>
-                      loadRates(address.cep.replace(/\D/g, ""), address.uf.toUpperCase())
-                    }
+                    onClick={() => {
+                      setRates([]);
+                      setShippingId("");
+                      setQuoteError("");
+                      setQuoting(true);
+                      setShipTry((n) => n + 1);
+                    }}
                   >
                     {t("ship.retry")}
                   </button>
@@ -814,22 +1046,6 @@ export default function CheckoutPanel({
               )}
             </div>
           )}
-          <button
-            type="button"
-            className="btn rounded-none border-olive-deep bg-olive-deep text-white font-light tracking-widest uppercase text-xs w-full mt-2"
-            onClick={continueAddress}
-          >
-            {t("check.continue")}
-          </button>
-        </fieldset>
-      )}
-
-      {step === "pay" && (
-        <fieldset className="flex flex-col gap-3">
-          <p className="font-display text-xl font-medium text-olive-deep">
-            {t("check.pay")}
-          </p>
-          <p className="text-xs font-light text-muted leading-relaxed">{t("check.payHint")}</p>
           <div className="flex min-w-0 flex-col">
             <label htmlFor="checkCoupon" className={LABEL_CLASS}>
               {t("check.coupon")}
@@ -892,6 +1108,7 @@ export default function CheckoutPanel({
             <span>{t("check.saveData")}</span>
           </label>
           <div id="haru-pay-brick" />
+          {noteBox}
         </fieldset>
       )}
 
