@@ -69,8 +69,13 @@ export default function EssayContent() {
     <main
       id="conteudo"
       tabIndex={-1}
-      className="bg-ivory font-news text-text transition-colors duration-[var(--theme-time)] ease-[var(--theme-ease)]"
+      className="relative isolate bg-ivory font-news text-text transition-colors duration-[var(--theme-time)] ease-[var(--theme-ease)]"
     >
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 -z-10 bg-cover bg-center bg-no-repeat opacity-[0.34] mix-blend-multiply [filter:brightness(1.08)] kraft:opacity-[0.7] kraft:[filter:sepia(0.72)_saturate(0.62)_brightness(0.58)]"
+        style={{ backgroundImage: `url("${asset("/background/paper-crumpled.jpg")}")` }}
+      />
       {/* Cabeçalho da Matéria */}
       <header className={`${PAGE_COLUMN_44} pb-[2.4rem] pt-[4.2rem] max-[900px]:pt-[2.8rem]`}>
         <p className={`${KICKER} reveal font-news`}>{t("essay.kicker")}</p>
@@ -86,9 +91,7 @@ export default function EssayContent() {
         {blocks.map((block) => (
           <section
             key={block.id}
-            className={`${PAGE_PAD} grid gap-[2.4rem] py-[5.5rem] transition-colors duration-[var(--theme-time)] ease-[var(--theme-ease)] max-[900px]:py-[3.4rem] min-[900px]:grid-cols-[1.05fr_0.95fr] min-[900px]:items-center min-[900px]:gap-x-[3.4rem] ${
-              block.cream ? "bg-cream" : "bg-ivory"
-            }`}
+            className={`${PAGE_PAD} grid gap-[2.4rem] bg-transparent py-[5.5rem] max-[900px]:py-[3.4rem] min-[900px]:grid-cols-[1.05fr_0.95fr] min-[900px]:items-center min-[900px]:gap-x-[3.4rem]`}
           >
             <div
               className={`min-w-0 ${block.alt ? "min-[900px]:order-2" : ""}`}
