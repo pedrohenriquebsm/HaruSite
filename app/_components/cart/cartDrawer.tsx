@@ -274,7 +274,7 @@ export default function CartDrawer({ id: customId }: { id?: string }) {
           setView("cart");
           setIsOpen(true);
         }}
-        className="group relative grid size-[2.35rem] place-items-center text-olive-deep [-webkit-tap-highlight-color:transparent] touch-manipulation"
+        className="hover:cursor-pointer group relative grid size-[2.35rem] place-items-center text-olive-deep [-webkit-tap-highlight-color:transparent] touch-manipulation"
         aria-label={
           count > 0 ? `${t("cart.open")} (${count})` : t("cart.open")
         }

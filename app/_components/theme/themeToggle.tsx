@@ -34,7 +34,7 @@ export default function ThemeToggle() {
   return (
     <button
       type="button"
-      className="group grid size-[2.35rem] place-items-center rounded-full text-olive-deep [-webkit-tap-highlight-color:transparent] touch-manipulation [transform:translateZ(0)] isolate opacity-100 pointer-fine:opacity-[0.88] pointer-fine:hover:opacity-100 pointer-fine:focus-visible:opacity-100 motion-safe:transition-opacity duration-[250ms] ease-[cubic-bezier(0.22,1,0.36,1)] active:[transform:scale(0.9)] motion-reduce:transition-none"
+      className="group grid size-[2.35rem] place-items-center rounded-full text-olive-deep [-webkit-tap-highlight-color:transparent] touch-manipulation [transform:translateZ(0)] isolate opacity-100 pointer-fine:opacity-[0.88] pointer-fine:hover:opacity-100 pointer-fine:focus-visible:opacity-100 motion-safe:transition-opacity duration-[250ms] ease-[cubic-bezier(0.22,1,0.36,1)] active:[transform:scale(0.9)] motion-reduce:transition-none hover:cursor-pointer"
       onClick={flip}
       aria-pressed={theme === "kraft"}
       aria-label={theme === "kraft" ? t("theme.toClara") : t("theme.toKraft")}
