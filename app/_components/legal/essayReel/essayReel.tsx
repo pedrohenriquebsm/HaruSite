@@ -106,12 +106,12 @@ export default function EssayReel({
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
       aria-label="Carrossel de fotografias da matéria"
-      className="reveal relative overflow-hidden rounded-xl bg-black/5 aspect-[16/10] w-full select-none group focus:outline-none focus:ring-2 focus:ring-olive"
+      className="reveal group relative m-0 aspect-video w-full select-none overflow-hidden rounded-[0.95rem] bg-olive/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-olive"
     >
       {/* Mídia com crossfade */}
       <div
         onClick={handleStageClick}
-        className="relative w-full h-full cursor-pointer"
+        className="relative h-full w-full cursor-pointer"
       >
         {images.map((img, i) => (
           <ResponsiveImage
@@ -125,14 +125,16 @@ export default function EssayReel({
             fetchPriority={priority && i === 0 ? "high" : "low"}
             preload={priority && i === 0}
             className={`object-cover transition-opacity duration-700 ease-in-out ${
-              i === current ? "opacity-100 z-10" : "opacity-0 z-0 pointer-events-none"
+              i === current
+                ? "z-10 opacity-100"
+                : "pointer-events-none z-0 opacity-0"
             }`}
           />
         ))}
       </div>
 
-      {/* Botões de navegação lateral (Anterior / Próxima) */}
-      <div className="absolute inset-y-0 left-3 flex items-center z-20 pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity">
+      {/* Navegação lateral */}
+      <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-between px-[0.7rem] opacity-0 transition-opacity duration-300 group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100">
         <button
           type="button"
           onClick={(e) => {
@@ -140,13 +142,10 @@ export default function EssayReel({
             step(-1);
           }}
           aria-label={t("essay.reel.prev")}
-          className="btn btn-circle btn-sm bg-white/70 backdrop-blur-sm border-0 text-olive-deep hover:bg-white pointer-events-auto shadow-md"
+          className="relative grid h-[2.6rem] w-[2.6rem] place-items-center rounded-full border border-olive/35 bg-ivory/85 text-olive-deep transition-colors hover:bg-ivory focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-olive-deep pointer-events-auto before:absolute before:-inset-[0.85rem] before:content-['']"
         >
-          <ChevronLeft size={18} />
+          <ChevronLeft className="h-[1.05rem] w-[1.05rem]" aria-hidden="true" />
         </button>
-      </div>
-
-      <div className="absolute inset-y-0 right-3 flex items-center z-20 pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity">
         <button
           type="button"
           onClick={(e) => {
@@ -154,14 +153,14 @@ export default function EssayReel({
             step(1);
           }}
           aria-label={t("essay.reel.next")}
-          className="btn btn-circle btn-sm bg-white/70 backdrop-blur-sm border-0 text-olive-deep hover:bg-white pointer-events-auto shadow-md"
+          className="relative grid h-[2.6rem] w-[2.6rem] place-items-center rounded-full border border-olive/35 bg-ivory/85 text-olive-deep transition-colors hover:bg-ivory focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-olive-deep pointer-events-auto before:absolute before:-inset-[0.85rem] before:content-['']"
         >
-          <ChevronRight size={18} />
+          <ChevronRight className="h-[1.05rem] w-[1.05rem]" aria-hidden="true" />
         </button>
       </div>
 
-      {/* Indicadores de bolinhas (Dots) */}
-      <div className="absolute bottom-3 inset-x-0 flex justify-center items-center gap-2 z-20 pointer-events-auto">
+      {/* Indicadores de bolinhas */}
+      <div className="pointer-events-none absolute inset-x-0 bottom-[0.75rem] z-20 flex items-center justify-center gap-[0.42rem] opacity-0 transition-opacity duration-300 group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100">
         {images.map((_, i) => (
           <button
             key={i}
@@ -172,11 +171,11 @@ export default function EssayReel({
             }}
             aria-label={`Slide ${i + 1}`}
             aria-current={i === current ? "true" : undefined}
-            className={`h-2 rounded-full transition-all duration-300 ${
+            className={`pointer-events-auto h-[0.46rem] rounded-full border-0 transition-all duration-300 ${
               i === current
-                ? "w-6 bg-white shadow-md"
-                : "w-2 bg-white/50 hover:bg-white/80"
-            }`}
+                ? "w-[0.46rem] bg-ivory"
+                : "w-[0.46rem] bg-ivory/50 hover:bg-ivory/80"
+            } shadow-[0_0_0_1px_color-mix(in_srgb,var(--h-olive-deep)_28%,transparent)]`}
           />
         ))}
       </div>

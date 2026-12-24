@@ -28,8 +28,8 @@ const useIsomorphicLayoutEffect =
  * próximos) aparece com fade + zoom (scale 1 → 1.16) enquanto a imagem A
  * some. A marca sobe junto (y → -24) e o arro de rolagem se apaga no final.
  *
- * IMPORTANTE: o pin é feito por CSS `position: sticky` (`.hero-track` +
- * `.hero-pin`), NÃO pelo `pin: true` do ScrollTrigger. O pin do ScrollTrigger
+ * IMPORTANTE: o pin é feito por `position: sticky` (track + seção), NÃO pelo
+ * `pin: true` do ScrollTrigger. O pin do ScrollTrigger
  * envolve a <section> num div "pin-spacer", quebrando o DOM que o React
  * gerencia e causando os erros `Node.insertBefore`/`Node.removeChild`
  * (NotFoundError) em re-render, unmount e HMR. O ScrollTrigger aqui só conduz
@@ -167,7 +167,7 @@ function Hero() {
       };
 
       mm.add("(min-width: 768px)", () => buildHero(2.05, 1.16));
-      mm.add("(max-width: 767px)", () => buildHero(1.45, 1.1));
+      mm.add("(max-width: 767px)", () => buildHero(1, 1));
 
       // Sem pin-spacer o refresh é inofensivo: o rAF + load apenas garantem
       // medições corretas após a carga de fontes/imagens.
@@ -221,13 +221,16 @@ function Hero() {
   }, []);
 
   return (
-    <div ref={trackRef} className="hero-track relative">
+    <div
+      ref={trackRef}
+      className="hero-track relative h-[220vh] max-[767px]:h-[185lvh] pointer-coarse:h-screen! motion-reduce:h-screen!"
+    >
       <section
         onClick={(e) => {
           if ((e.target as HTMLElement).closest("a, button, input")) return;
           handleScrollDown();
         }}
-        className="hero-pin sticky top-0 w-full h-screen overflow-hidden cursor-pointer"
+        className="sticky top-0 h-dvh min-h-svh w-full cursor-pointer overflow-hidden bg-ivory text-ivory [transition:background-color_var(--theme-time)_var(--theme-ease),color_var(--theme-time)_var(--theme-ease)] max-[767px]:h-[100lvh] max-[767px]:max-h-[100lvh] max-[767px]:min-h-[100lvh] pointer-coarse:static! motion-reduce:static!"
         id="top"
         aria-label={t("hero.aria")}
       >
@@ -247,7 +250,7 @@ function Hero() {
             loading="eager"
             fetchPriority="high"
             preload
-            className="w-full h-screen absolute inset-0 object-cover"
+            className="absolute inset-0 h-full w-full object-cover"
           />
         </div>
 
@@ -267,43 +270,46 @@ function Hero() {
               height={1707}
               loading="eager"
               fetchPriority="low"
-              className="w-full h-screen absolute inset-0 object-cover"
+              className="absolute inset-0 h-full w-full object-cover"
             />
           )}
         </div>
 
-        <div className="absolute inset-0 z-[2] bg-forest/30 hero-enter-fade" />
+        <div
+          className="pointer-events-none absolute inset-0 z-[1] [background:radial-gradient(ellipse_at_50%_44%,rgba(12,18,10,0.28)_0%,rgba(12,18,10,0.12)_42%,rgba(12,18,10,0.5)_100%)] motion-safe:animate-hero-fade"
+          aria-hidden="true"
+        />
 
         {/* Marca */}
         <div
           ref={brandRef}
-          className="absolute inset-0 z-[3] flex flex-col justify-center items-center text-center select-none pt-8 pb-[4.5rem]"
+          className="absolute inset-0 z-[2] flex select-none flex-col items-center justify-center px-5 pb-[4.5rem] pt-8 text-center"
         >
           <div
-            className="hero-enter"
-            style={{ "--d": "150ms" } as CSSProperties}
+            className="motion-safe:animate-hero-rise"
+            style={{ animationDelay: "150ms" }}
           >
             <ResponsiveImage
               src={asset("/logos/logo-light.png")}
               alt={t("hero.logo")}
               widths={IMAGE_WIDTHS.logoLight}
-              sizes="(max-width: 640px) 163px, 176px"
+              sizes="(max-width: 700px) 127px, 168px"
               width={587}
               height={695}
               loading="eager"
               fetchPriority="low"
-              className="w-auto h-48 sm:h-52 drop-shadow-xl"
+              className="h-auto w-[min(10.45rem,35.2vw)] drop-shadow-[0_8px_24px_rgba(0,0,0,0.25)] max-[700px]:w-[7.92rem]"
             />
           </div>
           <h1
-            className="font-[Cormorant_Garamond_Variable] text-ivory text-center text-6xl tracking-[0.25em] font-medium sm:text-9xl drop-shadow-lg hero-enter"
-            style={{ "--d": "300ms" } as CSSProperties}
+            className="mt-[1.6rem] max-w-full text-center font-display text-[clamp(2.6rem,12vw,7.2rem)] font-medium leading-[0.95] tracking-[clamp(0.14em,3.2vw,0.34em)] indent-[clamp(0.14em,3.2vw,0.34em)] text-ivory motion-safe:animate-hero-rise"
+            style={{ animationDelay: "300ms" }}
           >
             HARU
           </h1>
           <p
-            className="hero-enter text-ivory/90 text-center text-sm sm:text-base uppercase tracking-[0.3em] drop-shadow-lg mt-4 px-6 min-w-auto max-w-sm"
-            style={{ "--d": "450ms" } as CSSProperties}
+            className="mt-[1.15rem] max-w-[min(22rem,88%)] text-center text-[clamp(0.7616rem,1.624vw,0.896rem)] font-normal leading-[1.5] tracking-[0.12em] text-ivory opacity-100 [text-shadow:0_0_3px_rgba(12,18,10,1),0_2px_10px_rgba(12,18,10,1),0_8px_28px_rgba(12,18,10,1),0_18px_48px_rgba(12,18,10,1),0_28px_94px_rgba(12,18,10,1)] motion-safe:animate-hero-rise"
+            style={{ animationDelay: "450ms" }}
           >
             {t("hero.tag")}
           </p>
@@ -317,15 +323,15 @@ function Hero() {
             e.stopPropagation();
             handleScrollDown();
           }}
-          className="absolute bottom-7 w-full z-[4] flex flex-col items-center gap-1 text-white/90 drop-shadow-lg cursor-pointer hover:text-white transition-colors"
+          className="absolute bottom-7 left-1/2 z-[3] flex -translate-x-1/2 cursor-pointer flex-col items-center gap-[0.62rem] px-[0.7rem] py-[0.4rem] text-[0.84rem] font-medium uppercase leading-none tracking-[0.3em] text-ivory opacity-90 [text-shadow:0_1px_10px_rgba(12,18,10,0.55)] transition-opacity hover:opacity-100 focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-[6px] focus-visible:outline-current"
         >
           <span
-            className="text-xs uppercase tracking-[0.3em] font-light hero-enter-fade"
+            className="motion-safe:animate-hero-fade"
             style={{ animationDelay: "700ms" }}
           >
             {t("hero.hint")}
           </span>
-          <ArrowDown className="h-4 w-4 animate-bounce" />
+          <ArrowDown className="size-[1.55rem] motion-safe:animate-dip" />
         </button>
       </section>
     </div>

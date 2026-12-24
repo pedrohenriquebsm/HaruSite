@@ -33,10 +33,10 @@ export default function Product({ product }: { product: ProductShape }) {
   };
 
   return (
-    <article className="reveal flex flex-col group w-full max-w-sm transition-transform duration-300">
+    <article className="reveal group flex w-full cursor-pointer flex-col">
       <Link
         href={`/products/${product.slug}`}
-        className="block relative overflow-hidden rounded-lg bg-black/5 aspect-square"
+        className="relative block aspect-square w-full overflow-hidden bg-ivory"
       >
         <div
           ref={mediaRef}
@@ -45,7 +45,7 @@ export default function Product({ product }: { product: ProductShape }) {
           }}
           onMouseMove={handleMouseMove}
           onMouseLeave={handleMouseLeave}
-          className="relative w-full h-full cursor-pointer select-none"
+          className="relative h-full w-full cursor-pointer select-none"
         >
           {photos.map((src, i) => (
             <ResponsiveImage
@@ -53,54 +53,40 @@ export default function Product({ product }: { product: ProductShape }) {
               src={src}
               alt={t(`${product.prefix}.alt`)}
               widths={IMAGE_WIDTHS.product}
-              sizes="(max-width: 640px) calc(100vw - 48px), (max-width: 1024px) 50vw, 33vw"
+              sizes="(max-width: 640px) calc(100vw - 48px), (max-width: 980px) 50vw, 33vw"
               fill
               loading="lazy"
               fetchPriority="low"
-              className={`object-cover transition-opacity duration-200 ${
-                i === activePhoto ? "opacity-100 z-10" : "opacity-0 z-0 pointer-events-none"
+              className={`object-contain transition-opacity duration-150 ${
+                i === activePhoto
+                  ? "z-10 opacity-100"
+                  : "pointer-events-none z-0 opacity-0"
               }`}
             />
           ))}
-
-          {/* Indicadores de scrub discretos no hover */}
-          {product.gallery.length > 1 && (
-            <div className="absolute bottom-2 left-0 right-0 z-20 flex justify-center gap-1.5 opacity-0 group-hover:opacity-80 transition-opacity">
-              {product.gallery.map((_, i) => (
-                <span
-                  key={i}
-                  className={`h-1 rounded-full transition-all duration-150 ${
-                    i === activePhoto
-                      ? "w-4 bg-white shadow-sm"
-                      : "w-1.5 bg-white/50"
-                  }`}
-                />
-              ))}
-            </div>
-          )}
         </div>
       </Link>
 
-      <div className="flex flex-col gap-1.5 pt-4">
-        <h3 className="font-[Cormorant_Garamond_Variable] text-2xl font-medium">
+      <div className="flex flex-col px-[0.1rem] pt-[1.35rem]">
+        <h3 className="m-0 font-display text-[1.55rem] font-medium leading-tight text-olive-deep">
           <Link
             href={`/products/${product.slug}`}
-            className="hover:underline underline-offset-4"
+            className="text-inherit transition-opacity hover:opacity-70"
           >
             {t(`${product.prefix}.name`)}
           </Link>
         </h3>
-        <p className="text-xs text-muted font-light leading-relaxed min-h-[2.5rem]">
+        <p className="m-0 mt-[0.2rem] min-h-[2.5rem] text-[0.82rem] leading-relaxed tracking-[0.04em] text-muted">
           {t(`${product.prefix}.meta`)}
         </p>
-        <div className="flex items-center justify-between pt-2 mt-auto">
-          <span className="font-medium text-sm text-olive-deep">
+        <div className="mt-4 flex items-baseline justify-between gap-4">
+          <span className="text-[0.92rem] tracking-[0.04em] text-text">
             {product.available ? money(product.price) : t("product.unavailable")}
           </span>
           <Link
             href={`/products/${product.slug}`}
             aria-label={`${t("product.view")} — ${t(`${product.prefix}.name`)}`}
-            className="text-xs uppercase tracking-widest text-olive hover:text-olive-deep underline underline-offset-4 font-light"
+            className="border-b border-olive/40 pb-[0.12rem] text-[0.72rem] uppercase tracking-[0.18em] text-olive transition-colors hover:border-olive-deep hover:text-olive-deep group-hover:border-olive-deep group-hover:text-olive-deep"
           >
             {t("product.view")}
           </Link>

@@ -33,12 +33,16 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
   // `data-theme`/`data-lang` no <html> antes da hidratação, então esses
   // atributos não batem com o HTML gerado pelo servidor.
   return (
-    <html lang="pt-BR" suppressHydrationWarning>
+    <html
+      lang="pt-BR"
+      suppressHydrationWarning
+      className="[-webkit-text-size-adjust:100%] [scroll-behavior:auto] [text-size-adjust:100%] [-webkit-tap-highlight-color:rgba(47,59,40,0.12)]"
+    >
       <head>
         <meta name="darkreader-lock" />
         <meta name="color-scheme" content="light only" />
       </head>
-      <body>
+      <body className="overflow-x-clip bg-ivory font-body font-normal leading-[1.5] text-text antialiased wrap-break-word [text-rendering:optimizeLegibility] [transition:background-color_var(--theme-time)_var(--theme-ease),color_var(--theme-time)_var(--theme-ease)]">
         <script nonce={nonce} dangerouslySetInnerHTML={{ __html: bootScript }} />
         <I18nProvider>
           <CartProvider>

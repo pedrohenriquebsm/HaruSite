@@ -7,6 +7,7 @@ import HeaderNavButtons from "./headerNavButtons";
 import ThemeToggle from "../theme/themeToggle";
 import LanguageToggle from "../languageToggle/languageToggle";
 import CartDrawer from "../cart/cartDrawer";
+import { PAGE_PAD } from "@/app/_lib/uiClasses";
 
 export default function Header() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -19,55 +20,45 @@ export default function Header() {
 
   return (
     <header
-      className="sticky top-0 z-40 bg-ivory/[0.66] backdrop-blur-md border-b border-black/5 text-olive-deep transition-colors"
+      className={`${PAGE_PAD} sticky top-0 z-40 flex h-[var(--nav-h)] items-center justify-between gap-2 bg-ivory/[0.66] text-olive-deep backdrop-blur-md transition-colors duration-[var(--theme-time)] ease-[var(--theme-ease)]`}
       id="header"
     >
-      <nav className="max-w-7xl mx-auto px-6 md:px-12 h-18 flex items-center justify-between">
-        {/* Marca HARU */}
-        <Link
-          href="/#top"
-          className="font-[Cormorant_Garamond_Variable] text-2xl font-bold tracking-[0.2em] py-2 text-olive-deep hover:opacity-80 transition-opacity"
-        >
-          HARU
-        </Link>
+      <Link
+        href="/#top"
+        className="font-display text-[1.35rem] font-semibold tracking-[0.28em] indent-[0.28em] text-olive-deep"
+      >
+        HARU
+      </Link>
 
-        {/* Direita: Desktop */}
-        <div className="hidden md:flex items-center gap-8">
-          <ul className="text-xs uppercase tracking-widest gap-8 flex items-center text-muted font-light">
-            <HeaderNavButtons />
-          </ul>
+      <div className="flex min-w-0 items-center gap-[1.35rem] max-[900px]:gap-0">
+        <ul className="hidden list-none items-center gap-8 text-[0.78rem] font-normal uppercase tracking-[0.16em] min-[901px]:flex">
+          <HeaderNavButtons />
+        </ul>
 
-          <div className="flex items-center gap-[0.15rem] border-l border-olive-deep/[0.14] ml-[0.15rem] pl-[0.85rem]">
-            <ThemeToggle />
-            <LanguageToggle showLabel={false} />
-            <CartDrawer id="cart-drawer-desktop" />
-          </div>
-        </div>
-
-        {/* Direita: Mobile */}
-        <div className="flex items-center gap-1 md:hidden">
+        <div className="flex flex-row flex-nowrap items-center gap-[0.15rem] border-l border-olive-deep/[0.14] pl-[0.85rem] max-[900px]:gap-0 max-[900px]:border-l-0 max-[900px]:pl-0">
           <ThemeToggle />
-          <CartDrawer id="cart-drawer-mobile" />
-          <button
-            type="button"
-            onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-            className="btn btn-ghost btn-sm p-2 text-olive-deep ml-1"
-            aria-label={mobileMenuOpen ? "Fechar menu" : "Abrir menu"}
-            aria-expanded={mobileMenuOpen}
-          >
-            {mobileMenuOpen ? <X size={20} /> : <Menu size={20} />}
-          </button>
+          <LanguageToggle showLabel={false} />
+          <CartDrawer id="cart-drawer-desktop" />
         </div>
-      </nav>
+
+        <button
+          type="button"
+          onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+          className="hidden h-[2.6rem] w-[2.6rem] flex-col items-center justify-center gap-[0.38rem] text-olive-deep max-[900px]:flex"
+          aria-label={mobileMenuOpen ? "Fechar menu" : "Abrir menu"}
+          aria-expanded={mobileMenuOpen}
+        >
+          {mobileMenuOpen ? <X size={20} /> : <Menu size={20} />}
+        </button>
+      </div>
 
       {/* Menu Dropdown Mobile */}
       {mobileMenuOpen && (
-        <div className="md:hidden border-t border-black/5 bg-ivory/95 px-6 py-6 shadow-lg animate-in slide-in-from-top-2 duration-200">
-          <ul className="flex flex-col gap-4 text-xs uppercase tracking-widest text-muted font-light">
+        <div className={`${PAGE_PAD} absolute left-0 right-0 top-full border-b border-olive-deep/[0.12] bg-ivory py-[1.1rem] shadow-lg min-[901px]:hidden`}>
+          <ul className="flex flex-col items-start gap-[0.35rem] text-[0.78rem] font-normal uppercase tracking-[0.14em] text-text">
             <HeaderNavButtons onItemClick={() => setMobileMenuOpen(false)} />
           </ul>
-          <div className="border-t border-black/5 mt-5 pt-4 flex items-center justify-between">
-            <span className="text-xs text-muted uppercase tracking-wider font-light">Idioma</span>
+          <div className="mt-4 flex items-center justify-between border-t border-olive-deep/10 pt-4">
             <LanguageToggle />
           </div>
         </div>

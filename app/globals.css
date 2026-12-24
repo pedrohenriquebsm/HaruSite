@@ -1,4 +1,8 @@
 @import "tailwindcss";
+@import '@fontsource-variable/cormorant-garamond';
+@import '@fontsource-variable/outfit';
+@import '@fontsource-variable/newsreader';
+@import '@fontsource/italianno';
 
 @theme {
   --color-ivory: var(--h-ivory);
@@ -8,17 +12,130 @@
   --color-forest: var(--h-forest);
   --color-text: var(--h-text);
   --color-muted: var(--h-muted);
+
+  --font-display: "Cormorant Garamond Variable", "Cormorant Garamond", Georgia, serif;
+  --font-body: "Outfit Variable", "Outfit", system-ui, sans-serif;
+  --font-news: "Newsreader Variable", "Newsreader", Georgia, serif;
+  --font-script: "Italianno", "Cormorant Garamond", cursive;
+
+  --animate-sun-rays: sun-rays 1.25s ease-in-out infinite;
+  --animate-moon-sway: moon-sway 1.7s ease-in-out infinite;
+  --animate-moon-halo: moon-halo 1.7s ease-in-out infinite;
+  --animate-dip: dip 1.8s var(--ease) infinite;
+  --animate-cart-drop: cart-drop 0.95s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  --animate-cart-overlay-in: cart-overlay-in 0.28s var(--ease) both;
+  --animate-cart-drawer-in: cart-drawer-in 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
+  --animate-hero-rise: hero-rise 1s cubic-bezier(0.22, 1, 0.36, 1) both;
+  --animate-hero-fade: hero-fade-in 1.2s ease-out both;
+
+  @keyframes sun-rays {
+    0%,
+    100% {
+      transform: rotate(0deg) scale(1);
+    }
+    50% {
+      transform: rotate(24deg) scale(1.14);
+    }
+  }
+
+  @keyframes moon-sway {
+    0%,
+    100% {
+      transform: rotate(-10deg);
+    }
+    50% {
+      transform: rotate(8deg);
+    }
+  }
+
+  @keyframes moon-halo {
+    0%,
+    100% {
+      opacity: 0;
+      transform: scale(0.78);
+    }
+    50% {
+      opacity: 0.42;
+      transform: scale(1);
+    }
+  }
+
+  @keyframes dip {
+    0%,
+    100% {
+      transform: translateY(0);
+      opacity: 0.45;
+    }
+    50% {
+      transform: translateY(0.4rem);
+      opacity: 1;
+    }
+  }
+
+  @keyframes cart-drop {
+    0% {
+      opacity: 0;
+      transform: translateY(-2.4px);
+    }
+    28% {
+      opacity: 0.9;
+    }
+    72% {
+      opacity: 0.75;
+      transform: translateY(5.4px);
+    }
+    100% {
+      opacity: 0;
+      transform: translateY(6.6px);
+    }
+  }
+
+  @keyframes cart-overlay-in {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+
+  @keyframes cart-drawer-in {
+    from {
+      transform: translateX(100%);
+    }
+    to {
+      transform: translateX(0);
+    }
+  }
+
+  @keyframes hero-rise {
+    from {
+      transform: translateY(26px);
+    }
+    to {
+      transform: translateY(0);
+    }
+  }
+
+  @keyframes hero-fade-in {
+    from {
+      opacity: 0.65;
+    }
+    to {
+      opacity: 1;
+    }
+  }
 }
 
 @plugin "daisyui" {
   themes: light --default;
 }
 
-@import '@fontsource-variable/cormorant-garamond';
-@import '@fontsource-variable/outfit';
-@import '@fontsource-variable/newsreader';
+@custom-variant kraft (html[data-theme="kraft"] &);
+@custom-variant clara (html:not([data-theme="kraft"]) &);
 
 :root {
+  color-scheme: light only;
   --h-ivory: #f6f1e8;
   --h-cream: #e8dfd0;
   --h-olive: #5c6b47;
@@ -28,6 +145,9 @@
   --h-muted: #6b7264;
   --theme-time: 0.85s;
   --theme-ease: cubic-bezier(0.4, 0, 0.2, 1);
+  --ease: cubic-bezier(0.4, 0, 0.2, 1);
+  --nav-h: 4.5rem;
+  --page-pad: max(1.35rem, min(3rem, 5vw), calc((100% - 76rem) / 2));
 }
 
 html[data-theme="kraft"] {
@@ -50,16 +170,13 @@ html[data-theme="clara"] {
   --h-muted: #6b7264;
 }
 
-body {
-  font-family: 'Outfit Variable', sans-serif;
-  color: var(--h-text);
-  background-color: var(--h-ivory);
-  overflow-x: clip;
-  transition: background-color var(--theme-time) var(--theme-ease),
-    color var(--theme-time) var(--theme-ease);
+@media (max-width: 900px) {
+  :root {
+    --theme-time: 0.42s;
+  }
 }
 
-/* ——— Reveal Animations ——— */
+/* Global motion state toggled by RevealObserver. */
 .reveal {
   opacity: 1;
 }
@@ -79,7 +196,15 @@ html.js-motion .reveal.is-visible {
   will-change: auto;
 }
 
+html.cart-open {
+  overflow: hidden;
+}
+
 @media (prefers-reduced-motion: reduce) {
+  :root {
+    --theme-time: 0.01s;
+  }
+
   .reveal,
   html.js-motion .reveal {
     opacity: 1 !important;
@@ -88,33 +213,7 @@ html.js-motion .reveal.is-visible {
   }
 }
 
-.theme-toggle__sun {
-  display: none;
-}
-
-html[data-theme="kraft"] .theme-toggle__sun {
-  display: inline;
-}
-
-html[data-theme="kraft"] .theme-toggle__moon {
-  display: none;
-}
-
-@keyframes hero-fade {
-  0%,
-  100% {
-    opacity: 0;
-  }
-  50% {
-    opacity: 1;
-  }
-}
-
-.hero-fade {
-  animation: hero-fade 16s ease-in-out infinite;
-}
-
-/* ——— Lenis (smooth scroll) ——— */
+/* Lenis (smooth scroll) vendor classes. */
 html.lenis,
 html.lenis body {
   height: auto;
@@ -134,65 +233,4 @@ html.lenis body {
 
 .lenis.lenis-smooth iframe {
   pointer-events: none;
-}
-
-/* ——— Transição de entrada do hero ——— */
-@keyframes hero-rise {
-  from {
-    transform: translateY(26px);
-  }
-  to {
-    transform: translateY(0);
-  }
-}
-
-@keyframes hero-fade-in {
-  from {
-    opacity: 0.65;
-  }
-  to {
-    opacity: 1;
-  }
-}
-
-.hero-enter {
-  animation: hero-rise 1s cubic-bezier(0.22, 1, 0.36, 1) both;
-  animation-delay: var(--d, 0ms);
-}
-
-.hero-enter-fade {
-  animation: hero-fade-in 1.2s ease-out both;
-  animation-delay: var(--d, 0ms);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .hero-enter,
-  .hero-enter-fade {
-    animation: none !important;
-    opacity: 1 !important;
-    transform: none !important;
-  }
-}
-/* ——— Pin do hero via CSS sticky (sem pin-spacer do ScrollTrigger) ——— */
-/* Altura do track = 100vh do hero + distância do pin (0.85 tela mobile,
-   1.2 tela desktop), substituindo o espaço que o pin-spacer criava. */
-.hero-track {
-  height: 185vh;
-}
-
-@media (min-width: 768px) {
-  .hero-track {
-    height: 220vh;
-  }
-}
-
-/* Touch (pointer: coarse) e prefers-reduced-motion: o hero volta a rolar
-   normalmente (mesmo comportamento de quando o JS pula o efeito). */
-@media (prefers-reduced-motion: reduce), (pointer: coarse) {
-  .hero-track {
-    height: 100vh !important;
-  }
-  .hero-pin {
-    position: static !important;
-  }
 }

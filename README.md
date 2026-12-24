@@ -4,7 +4,7 @@ Higiene feita de matéria.
 
 Aplicativo **Next.js** (App Router, **Lenis** e **GSAP**) com o visual e o
 comportamento da V6.2. Tailwind e daisyUI entram só como base de estilo. À
-venda: escova de bambu (R$ 48), Par (R$ 86) e Casa (R$ 168). O suporte de
+venda: escova de bambu (R$ 42), Par (R$ 75) e Casa (R$ 145). O suporte de
 pedra saiu de venda; `/products/suporte` volta para a coleção.
 
 O site não é um export estático: o painel, os pedidos, o frete e o Mercado Pago
@@ -118,7 +118,7 @@ real só acontece com chave de produção e `MP_MODE=live`. Sem chave, a loja e 
 admin abrem; o pagamento responde que a credencial falta. O cupom `HARU10`
 (10%) só vale em teste e incide sobre os produtos, não sobre o frete.
 
-O preço cobrado é o do catálogo no servidor (`p1` 4800, `p2` 8600, `p4` 16800
+O preço cobrado é o do catálogo no servidor (`p1` 4200, `p2` 7500, `p4` 14500
 centavos). O valor que o navegador manda é ignorado.
 
 ## E-mail (Resend)

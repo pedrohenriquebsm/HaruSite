@@ -4,17 +4,26 @@ interface LegalNotesProps {
   items?: string[];
 }
 
-export default function LegalNotes({ title, paragraphs, items }: LegalNotesProps) {
+export default function LegalNotes({
+  title,
+  paragraphs,
+  items,
+}: LegalNotesProps) {
   return (
     <div className="flex flex-col gap-3">
-      <h2 className="font-[Cormorant_Garamond_Variable] text-3xl">{title}</h2>
+      <h2 className="m-0 font-display text-[1.7rem] font-medium leading-tight text-olive-deep">
+        {title}
+      </h2>
       {paragraphs.map((paragraph, index) => (
-        <p key={index} className="font-light leading-relaxed">
+        <p
+          key={index}
+          className="m-0 text-[1.02rem] font-light leading-relaxed text-text"
+        >
           {paragraph}
         </p>
       ))}
       {items && items.length > 0 && (
-        <ul className="list-disc pl-5 flex flex-col gap-2 font-light leading-relaxed">
+        <ul className="m-0 flex list-disc flex-col gap-2 pl-5 text-[1.02rem] font-light leading-relaxed text-text">
           {items.map((item, index) => (
             <li key={index}>{item}</li>
           ))}

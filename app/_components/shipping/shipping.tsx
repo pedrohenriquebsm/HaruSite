@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from "react";
 import { useI18n } from "@/app/_lib/i18n";
 import { moneyBr, quoteFrete, type FreteRate } from "@/app/_lib/frete";
+import { CTA_SOLID } from "@/app/_lib/uiClasses";
 
 const maskCep = (value: string) =>
   value
@@ -69,13 +70,15 @@ export default function Shipping({ slug }: { slug: string }) {
   }
 
   return (
-    <section className="flex flex-col gap-2 border-t border-olive-deep/[0.14] pt-[0.65rem]">
-      <h2 className="text-sm font-light uppercase">{t("product.ship")}</h2>
-      <form className="flex flex-col gap-2" onSubmit={submit} noValidate>
+    <section className="max-w-none">
+      <h2 className="m-0 text-[0.72rem] font-normal uppercase tracking-[0.16em] text-olive">
+        {t("product.ship")}
+      </h2>
+      <form className="flex flex-col" onSubmit={submit} noValidate>
         <label htmlFor="cepInput" className="sr-only">
           {t("product.cep")}
         </label>
-        <span className="flex gap-2">
+        <span className="mt-[0.45rem] flex items-stretch gap-[0.5rem]">
           <input
             id="cepInput"
             name="cep"
@@ -86,12 +89,12 @@ export default function Shipping({ slug }: { slug: string }) {
             value={cep}
             onChange={(event) => setCep(maskCep(event.target.value))}
             placeholder={t("product.cepPh")}
-            className="input h-[2.55rem] min-h-[2.55rem] px-[0.85rem] rounded-none border-olive-deep focus:outline-0"
+            className="h-[2.55rem] min-h-[2.55rem] min-w-0 flex-1 border border-olive-deep bg-ivory px-[0.85rem] text-[16px] tracking-[0.12em] text-text placeholder:text-muted/70 focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-olive-deep"
           />
           <button
             type="submit"
             disabled={loading}
-            className="btn bg-olive-deep hover:bg-forest border-olive-deep font-light text-[0.72rem] uppercase tracking-[0.18em] text-white h-[2.55rem] min-h-[2.55rem] px-[1.05rem]"
+            className={`${CTA_SOLID} h-[2.55rem] min-h-[2.55rem] shrink-0 px-[1.05rem] text-[0.72rem] leading-none tracking-[0.18em] text-ivory uppercase disabled:opacity-60`}
           >
             {t("product.cepGo")}
           </button>
@@ -99,30 +102,41 @@ export default function Shipping({ slug }: { slug: string }) {
       </form>
 
       {loading && (
-        <p className="text-sm font-light text-muted">{t("ship.loading")}</p>
+        <p className="m-0 mt-[0.85rem] text-[0.82rem] font-light text-muted">
+          {t("ship.loading")}
+        </p>
       )}
 
       {result?.error && (
-        <p className="text-sm font-light text-muted">{t(result.error)}</p>
+        <p className="m-0 mt-[0.85rem] text-sm font-light text-muted">
+          {t(result.error)}
+        </p>
       )}
 
       {result?.rates && (
         <>
-          <p className="text-sm font-light">
+          <p className="m-0 mt-[0.95rem] text-[0.92rem] text-olive-deep">
             {t("product.cepWhere", { city: result.city ?? "", uf: result.uf ?? "" })}
           </p>
-          <ul className="flex flex-col gap-1 text-sm">
+          <ul className="m-0 mt-[0.85rem] max-w-[28rem] list-none p-0">
             {result.rates.map((rate) => (
-              <li key={rate.id} className="flex justify-between gap-4">
-                <span>{rate.name}</span>
-                <span className="font-light text-muted">
+              <li
+                key={rate.id}
+                className="grid grid-cols-[4.6rem_1fr_auto] items-baseline gap-[0.7rem] border-b border-olive-deep/[0.14] py-[0.8rem] first:border-t max-[900px]:grid-cols-1 max-[900px]:gap-[0.25rem]"
+              >
+                <span className="text-[0.72rem] uppercase tracking-[0.16em] text-olive-deep">
+                  {rate.name}
+                </span>
+                <span className="text-[0.9rem] font-light text-muted">
                   {t("product.daysRange", { a: rate.min, b: rate.max })}
                 </span>
-                <span>{moneyBr(rate.price)}</span>
+                <span className="text-[0.92rem] text-olive-deep">
+                  {moneyBr(rate.price)}
+                </span>
               </li>
             ))}
           </ul>
-          <p className="text-xs font-light text-muted">
+          <p className="m-0 mt-[0.85rem] max-w-[32rem] text-[0.82rem] font-light text-muted">
             {t(live ? "ship.note" : "product.shipNote")}
           </p>
         </>

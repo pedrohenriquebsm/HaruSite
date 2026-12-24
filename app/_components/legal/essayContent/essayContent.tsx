@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { asset } from "@/app/_lib/assets";
 import { useI18n } from "@/app/_lib/i18n";
+import { CTA_LINE, KICKER, PAGE_COLUMN_42, PAGE_COLUMN_44, PAGE_PAD } from "@/app/_lib/uiClasses";
 import EssayReel from "../essayReel/essayReel";
 
 export default function EssayContent() {
@@ -29,87 +30,104 @@ export default function EssayContent() {
     { src: asset("/background/materia-03-4.jpg"), altKey: "essay.03.alt4" },
   ];
 
+  const blocks = [
+    {
+      id: "corpo",
+      kicker: "essay.01.kicker",
+      title: "essay.01.title",
+      paragraphs: ["essay.01.p1", "essay.01.p2", "essay.01.p3"],
+      images: reelCorpo,
+      alt: false,
+      cream: false,
+    },
+    {
+      id: "terra",
+      kicker: "essay.02.kicker",
+      title: "essay.02.title",
+      paragraphs: ["essay.02.p1", "essay.02.p2", "essay.02.p3"],
+      images: reelTerra,
+      alt: true,
+      cream: true,
+    },
+    {
+      id: "materia",
+      kicker: "essay.03.kicker",
+      title: "essay.03.title",
+      paragraphs: [
+        "essay.03.p1",
+        "essay.03.p2",
+        "essay.03.p3",
+        "essay.03.p4",
+      ],
+      images: reelMateria,
+      alt: false,
+      cream: false,
+    },
+  ];
+
   return (
     <main
       id="conteudo"
-      className="max-w-6xl mx-auto px-6 md:px-12 py-16 text-olive-deep flex flex-col gap-32 font-[Newsreader_Variable]"
+      tabIndex={-1}
+      className="bg-ivory font-news text-text transition-colors duration-[var(--theme-time)] ease-[var(--theme-ease)]"
     >
       {/* Cabeçalho da Matéria */}
-      <section className="max-w-2xl flex flex-col gap-6">
-        <p className="reveal uppercase tracking-widest text-xs font-light text-muted">
-          {t("essay.kicker")}
-        </p>
-        <h1 className="reveal font-[Cormorant_Garamond_Variable] text-5xl md:text-7xl font-medium leading-tight">
+      <header className={`${PAGE_COLUMN_44} pb-[2.4rem] pt-[4.2rem] max-[900px]:pt-[2.8rem]`}>
+        <p className={`${KICKER} reveal font-news`}>{t("essay.kicker")}</p>
+        <h1 className="reveal m-0 font-news text-[clamp(2rem,8vw,4.4rem)] font-medium leading-[1.12] tracking-[-0.015em] text-olive-deep">
           {t("essay.h1")}
         </h1>
-        <p className="reveal text-lg md:text-xl font-light leading-relaxed text-text/90">
+        <p className="reveal m-0 mt-[1.35rem] max-w-[36rem] font-news text-[1.08rem] font-normal leading-[1.65] text-muted">
           {t("essay.lead")}
         </p>
-      </section>
+      </header>
 
-      {/* 01 — O corpo */}
-      <section className="grid grid-cols-1 lg:grid-cols-2 items-center gap-12 lg:gap-16">
-        <EssayReel images={reelCorpo} priority />
-        <div className="flex flex-col gap-5 text-base md:text-lg leading-relaxed text-text/90">
-          <p className="reveal uppercase tracking-widest text-xs font-light text-muted">
-            {t("essay.01.kicker")}
-          </p>
-          <h2 className="reveal font-[Cormorant_Garamond_Variable] text-3xl md:text-5xl font-medium text-olive-deep">
-            {t("essay.01.title")}
-          </h2>
-          <p className="reveal font-light">{t("essay.01.p1")}</p>
-          <p className="reveal font-light">{t("essay.01.p2")}</p>
-          <p className="reveal font-light">{t("essay.01.p3")}</p>
-        </div>
-      </section>
+      <article>
+        {blocks.map((block) => (
+          <section
+            key={block.id}
+            className={`${PAGE_PAD} grid gap-[2.4rem] py-[5.5rem] transition-colors duration-[var(--theme-time)] ease-[var(--theme-ease)] max-[900px]:py-[3.4rem] min-[900px]:grid-cols-[1.05fr_0.95fr] min-[900px]:items-center min-[900px]:gap-x-[3.4rem] ${
+              block.cream ? "bg-cream" : "bg-ivory"
+            }`}
+          >
+            <div
+              className={`min-w-0 ${block.alt ? "min-[900px]:order-2" : ""}`}
+            >
+              <EssayReel images={block.images} priority={block.id === "corpo"} />
+            </div>
+            <div
+              className={`max-w-[38rem] ${
+                block.alt ? "min-[900px]:order-1" : ""
+              }`}
+            >
+              <p className={`${KICKER} reveal font-news`}>{t(block.kicker)}</p>
+              <h2 className="reveal m-0 mb-[1.15rem] font-news text-[clamp(1.9rem,3.4vw,2.8rem)] font-medium leading-[1.2] text-olive-deep">
+                {t(block.title)}
+              </h2>
+              {block.paragraphs.map((key) => (
+                <p
+                  key={key}
+                  className="reveal m-0 mb-4 font-news text-[1.08rem] font-normal leading-[1.65] text-text last:mb-0"
+                >
+                  {t(key)}
+                </p>
+              ))}
+            </div>
+          </section>
+        ))}
+      </article>
 
-      {/* 02 — A Terra */}
-      <section className="grid grid-cols-1 lg:grid-cols-2 items-center gap-12 lg:gap-16">
-        <div className="flex flex-col gap-5 text-base md:text-lg leading-relaxed text-text/90 order-2 lg:order-1">
-          <p className="reveal uppercase tracking-widest text-xs font-light text-muted">
-            {t("essay.02.kicker")}
-          </p>
-          <h2 className="reveal font-[Cormorant_Garamond_Variable] text-3xl md:text-5xl font-medium text-olive-deep">
-            {t("essay.02.title")}
-          </h2>
-          <p className="reveal font-light">{t("essay.02.p1")}</p>
-          <p className="reveal font-light">{t("essay.02.p2")}</p>
-          <p className="reveal font-light">{t("essay.02.p3")}</p>
-        </div>
-        <div className="order-1 lg:order-2">
-          <EssayReel images={reelTerra} />
-        </div>
-      </section>
-
-      {/* 03 — A Matéria */}
-      <section className="grid grid-cols-1 lg:grid-cols-2 items-center gap-12 lg:gap-16">
-        <EssayReel images={reelMateria} />
-        <div className="flex flex-col gap-5 text-base md:text-lg leading-relaxed text-text/90">
-          <p className="reveal uppercase tracking-widest text-xs font-light text-muted">
-            {t("essay.03.kicker")}
-          </p>
-          <h2 className="reveal font-[Cormorant_Garamond_Variable] text-3xl md:text-5xl font-medium text-olive-deep">
-            {t("essay.03.title")}
-          </h2>
-          <p className="reveal font-light">{t("essay.03.p1")}</p>
-          <p className="reveal font-light">{t("essay.03.p2")}</p>
-          <p className="reveal font-light">{t("essay.03.p3")}</p>
-          <p className="reveal font-light">{t("essay.03.p4")}</p>
-        </div>
-      </section>
-
-      {/* Notas e Retorno à Coleção */}
-      <section className="flex flex-col gap-8 pt-8 border-t border-black/10">
-        <p className="reveal text-xs text-muted leading-relaxed max-w-2xl font-light">
+      <aside className={`${PAGE_COLUMN_42} pb-4 pt-[3.5rem]`}>
+        <p className="m-0 text-[0.78rem] font-light leading-[1.55] text-muted">
           {t("essay.notes")}
         </p>
-        <Link
-          href="/#loja"
-          className="reveal btn btn-outline border-olive-deep text-olive-deep hover:bg-olive-deep hover:text-white font-light uppercase tracking-widest text-xs w-fit px-8 py-3.5"
-        >
+      </aside>
+
+      <div className={`${PAGE_PAD} pb-[6.5rem] pt-8 text-center`}>
+        <Link className={`${CTA_LINE} reveal`} href="/#loja">
           {t("essay.cta")}
         </Link>
-      </section>
+      </div>
     </main>
   );
 }

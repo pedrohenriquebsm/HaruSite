@@ -7,6 +7,11 @@ import { useI18n, money } from "@/app/_lib/i18n";
 import { sessionId, track } from "@/app/_lib/trackClient";
 import { quoteFrete, type FreteRate } from "@/app/_lib/frete";
 
+const INPUT_CLASS =
+  "input input-bordered h-[2.55rem] min-h-[2.55rem] min-w-0 rounded-none border border-olive-deep bg-ivory text-[16px] text-text focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-olive-deep";
+const LABEL_CLASS =
+  "label w-full px-0 pt-[0.4rem] pb-[0.25rem] text-[0.72rem] uppercase tracking-[0.14em] text-olive";
+
 interface AddressForm {
   name: string;
   cep: string;
@@ -535,7 +540,7 @@ export default function CheckoutPanel({
     return (
       <form onSubmit={(event) => event.preventDefault()} noValidate className="flex flex-col gap-4 py-6">
         <fieldset className="flex flex-col gap-2">
-          <p className="font-[Cormorant_Garamond_Variable] text-2xl font-medium text-olive-deep">
+          <p className="font-display text-2xl font-medium text-olive-deep">
             {t("check.saved")}
           </p>
           <p className="text-sm font-light text-muted leading-relaxed">
@@ -544,7 +549,7 @@ export default function CheckoutPanel({
         </fieldset>
         <button
           type="button"
-          className="btn btn-outline border-olive-deep text-olive-deep font-light uppercase tracking-widest text-xs w-full mt-2"
+          className="btn rounded-none btn-outline border-olive-deep text-olive-deep font-light uppercase tracking-widest text-xs w-full mt-2"
           onClick={onBack}
         >
           {t("check.back")}
@@ -565,7 +570,7 @@ export default function CheckoutPanel({
       {step === "contact" &&
         (linkSent && !account ? (
           <fieldset className="flex flex-col gap-3">
-            <p className="font-[Cormorant_Garamond_Variable] text-xl font-medium text-olive-deep">
+            <p className="font-display text-xl font-medium text-olive-deep">
               {t("check.linkTitle")}
             </p>
             <p className="text-sm font-light leading-relaxed text-text">
@@ -576,14 +581,14 @@ export default function CheckoutPanel({
             </p>
             <button
               type="button"
-              className="btn bg-olive-deep text-white font-light tracking-widest uppercase text-xs w-full mt-2"
+              className="btn rounded-none border-olive-deep bg-olive-deep text-white font-light tracking-widest uppercase text-xs w-full mt-2"
               onClick={() => void checkSession()}
             >
               {t("check.linkCheck")}
             </button>
             <button
               type="button"
-              className="btn btn-ghost btn-sm text-xs uppercase tracking-widest font-light text-muted"
+              className="btn rounded-none btn-ghost btn-sm text-xs uppercase tracking-widest font-light text-muted"
               onClick={() => {
                 setLinkSent(false);
                 setNote("");
@@ -594,8 +599,8 @@ export default function CheckoutPanel({
           </fieldset>
         ) : (
           <fieldset className="flex flex-col gap-3">
-            <div className="form-control">
-              <label htmlFor="checkEmail" className="label text-xs uppercase tracking-widest text-muted">
+            <div className="flex min-w-0 flex-col">
+              <label htmlFor="checkEmail" className={LABEL_CLASS}>
                 {t("check.email")}
               </label>
               <input
@@ -606,11 +611,11 @@ export default function CheckoutPanel({
                 value={email}
                 readOnly={Boolean(account)}
                 onChange={(event) => setEmail(event.target.value)}
-                className={`input input-bordered bg-transparent text-sm w-full${account ? " opacity-70" : ""}`}
+                className={`${INPUT_CLASS} w-full${account ? " opacity-70" : ""}`}
               />
             </div>
-            <div className="form-control">
-              <label htmlFor="checkWhatsapp" className="label text-xs uppercase tracking-widest text-muted">
+            <div className="flex min-w-0 flex-col">
+              <label htmlFor="checkWhatsapp" className={LABEL_CLASS}>
                 {t("check.whatsapp")}
               </label>
               <input
@@ -620,13 +625,13 @@ export default function CheckoutPanel({
                 placeholder={t("check.whatsappPh")}
                 value={whatsapp}
                 onChange={(event) => setWhatsapp(event.target.value)}
-                className="input input-bordered bg-transparent text-sm w-full"
+                className={`${INPUT_CLASS} w-full`}
               />
             </div>
             <button
               type="button"
               disabled={busy}
-              className="btn bg-olive-deep text-white font-light tracking-widest uppercase text-xs w-full mt-2"
+              className="btn rounded-none border-olive-deep bg-olive-deep text-white font-light tracking-widest uppercase text-xs w-full mt-2"
               onClick={() => void continueContact()}
             >
               {t("check.continue")}
@@ -636,11 +641,11 @@ export default function CheckoutPanel({
 
       {step === "address" && (
         <fieldset className="flex flex-col gap-3">
-          <p className="font-[Cormorant_Garamond_Variable] text-xl font-medium text-olive-deep">
+          <p className="font-display text-xl font-medium text-olive-deep">
             {t("check.address")}
           </p>
-          <div className="form-control">
-            <label htmlFor="checkName" className="label text-xs uppercase tracking-widest text-muted">
+          <div className="flex min-w-0 flex-col">
+            <label htmlFor="checkName" className={LABEL_CLASS}>
               {t("check.name")}
             </label>
             <input
@@ -648,11 +653,11 @@ export default function CheckoutPanel({
               value={address.name}
               placeholder={t("check.namePh")}
               onChange={(e) => setField("name", e.target.value)}
-              className="input input-bordered bg-transparent text-sm w-full"
+              className={`${INPUT_CLASS} w-full`}
             />
           </div>
-          <div className="form-control">
-            <label htmlFor="checkCep" className="label text-xs uppercase tracking-widest text-muted">
+          <div className="flex min-w-0 flex-col">
+            <label htmlFor="checkCep" className={LABEL_CLASS}>
               {t("product.cep")}
             </label>
             <div className="flex gap-2">
@@ -662,32 +667,32 @@ export default function CheckoutPanel({
                 value={address.cep}
                 placeholder={t("product.cepPh")}
                 onChange={(e) => changeCep(e.target.value)}
-                className="input input-bordered bg-transparent text-sm flex-1"
+                className={`${INPUT_CLASS} flex-1`}
               />
               <button
                 type="button"
                 disabled={busy}
                 onClick={lookupCep}
-                className="btn btn-outline border-olive-deep text-olive-deep text-xs uppercase tracking-widest font-light"
+                className="btn rounded-none btn-outline border-olive-deep text-olive-deep text-xs uppercase tracking-widest font-light"
               >
                 {t("product.cepGo")}
               </button>
             </div>
           </div>
-          <div className="form-control">
-            <label htmlFor="checkStreet" className="label text-xs uppercase tracking-widest text-muted">
+          <div className="flex min-w-0 flex-col">
+            <label htmlFor="checkStreet" className={LABEL_CLASS}>
               {t("check.street")}
             </label>
             <input
               id="checkStreet"
               value={address.street}
               onChange={(e) => setField("street", e.target.value)}
-              className="input input-bordered bg-transparent text-sm w-full"
+              className={`${INPUT_CLASS} w-full`}
             />
           </div>
           <div className="grid grid-cols-2 gap-3">
-            <div className="form-control">
-              <label htmlFor="checkNumber" className="label text-xs uppercase tracking-widest text-muted">
+            <div className="flex min-w-0 flex-col">
+              <label htmlFor="checkNumber" className={LABEL_CLASS}>
                 {t("check.number")}
               </label>
               <input
@@ -695,11 +700,11 @@ export default function CheckoutPanel({
                 value={address.number}
                 placeholder={t("check.numberPh")}
                 onChange={(e) => setField("number", e.target.value)}
-                className="input input-bordered bg-transparent text-sm w-full"
+                className={`${INPUT_CLASS} w-full`}
               />
             </div>
-            <div className="form-control">
-              <label htmlFor="checkComplement" className="label text-xs uppercase tracking-widest text-muted">
+            <div className="flex min-w-0 flex-col">
+              <label htmlFor="checkComplement" className={LABEL_CLASS}>
                 {t("check.complement")}
               </label>
               <input
@@ -707,35 +712,35 @@ export default function CheckoutPanel({
                 value={address.complement}
                 placeholder={t("check.complementPh")}
                 onChange={(e) => setField("complement", e.target.value)}
-                className="input input-bordered bg-transparent text-sm w-full"
+                className={`${INPUT_CLASS} w-full`}
               />
             </div>
           </div>
-          <div className="form-control">
-            <label htmlFor="checkDistrict" className="label text-xs uppercase tracking-widest text-muted">
+          <div className="flex min-w-0 flex-col">
+            <label htmlFor="checkDistrict" className={LABEL_CLASS}>
               {t("check.district")}
             </label>
             <input
               id="checkDistrict"
               value={address.district}
               onChange={(e) => setField("district", e.target.value)}
-              className="input input-bordered bg-transparent text-sm w-full"
+              className={`${INPUT_CLASS} w-full`}
             />
           </div>
           <div className="grid grid-cols-3 gap-3">
-            <div className="form-control col-span-2">
-              <label htmlFor="checkCity" className="label text-xs uppercase tracking-widest text-muted">
+            <div className="col-span-2 flex min-w-0 flex-col">
+              <label htmlFor="checkCity" className={LABEL_CLASS}>
                 {t("check.city")}
               </label>
               <input
                 id="checkCity"
                 value={address.city}
                 onChange={(e) => setField("city", e.target.value)}
-                className="input input-bordered bg-transparent text-sm w-full"
+                className={`${INPUT_CLASS} w-full`}
               />
             </div>
-            <div className="form-control">
-              <label htmlFor="checkUf" className="label text-xs uppercase tracking-widest text-muted">
+            <div className="flex min-w-0 flex-col">
+              <label htmlFor="checkUf" className={LABEL_CLASS}>
                 {t("check.uf")}
               </label>
               <input
@@ -748,7 +753,7 @@ export default function CheckoutPanel({
                   setShippingId("");
                   setQuoteError("");
                 }}
-                className="input input-bordered bg-transparent text-sm w-full uppercase"
+                className={`${INPUT_CLASS} w-full uppercase`}
               />
             </div>
           </div>
@@ -765,7 +770,7 @@ export default function CheckoutPanel({
                   <p className="text-sm font-light text-muted">{t(quoteError)}</p>
                   <button
                     type="button"
-                    className="btn btn-ghost btn-xs text-xs uppercase tracking-widest"
+                    className="btn rounded-none btn-ghost btn-xs text-xs uppercase tracking-widest"
                     onClick={() =>
                       loadRates(address.cep.replace(/\D/g, ""), address.uf.toUpperCase())
                     }
@@ -811,7 +816,7 @@ export default function CheckoutPanel({
           )}
           <button
             type="button"
-            className="btn bg-olive-deep text-white font-light tracking-widest uppercase text-xs w-full mt-2"
+            className="btn rounded-none border-olive-deep bg-olive-deep text-white font-light tracking-widest uppercase text-xs w-full mt-2"
             onClick={continueAddress}
           >
             {t("check.continue")}
@@ -821,12 +826,12 @@ export default function CheckoutPanel({
 
       {step === "pay" && (
         <fieldset className="flex flex-col gap-3">
-          <p className="font-[Cormorant_Garamond_Variable] text-xl font-medium text-olive-deep">
+          <p className="font-display text-xl font-medium text-olive-deep">
             {t("check.pay")}
           </p>
           <p className="text-xs font-light text-muted leading-relaxed">{t("check.payHint")}</p>
-          <div className="form-control">
-            <label htmlFor="checkCoupon" className="label text-xs uppercase tracking-widest text-muted">
+          <div className="flex min-w-0 flex-col">
+            <label htmlFor="checkCoupon" className={LABEL_CLASS}>
               {t("check.coupon")}
             </label>
             <div className="flex gap-2">
@@ -835,13 +840,13 @@ export default function CheckoutPanel({
                 value={coupon}
                 placeholder={t("check.couponPh")}
                 onChange={(e) => setCoupon(e.target.value)}
-                className="input input-bordered bg-transparent text-sm flex-1"
+                className={`${INPUT_CLASS} flex-1`}
               />
               <button
                 type="button"
                 disabled={busy}
                 onClick={applyCoupon}
-                className="btn btn-outline border-olive-deep text-olive-deep text-xs uppercase tracking-widest font-light"
+                className="btn rounded-none btn-outline border-olive-deep text-olive-deep text-xs uppercase tracking-widest font-light"
               >
                 {t("check.couponGo")}
               </button>
@@ -882,7 +887,7 @@ export default function CheckoutPanel({
                 saveDataRef.current = event.target.checked;
                 setSaveData(event.target.checked);
               }}
-              className="checkbox checkbox-sm mt-0.5"
+              className="checkbox checkbox-sm mt-0.5 rounded-none"
             />
             <span>{t("check.saveData")}</span>
           </label>
@@ -892,7 +897,7 @@ export default function CheckoutPanel({
 
       <button
         type="button"
-        className="btn btn-ghost btn-sm text-xs uppercase tracking-widest font-light text-muted self-start"
+        className="btn rounded-none btn-ghost btn-sm text-xs uppercase tracking-widest font-light text-muted self-start"
         onClick={onBack}
       >
         {t("check.back")}
