@@ -5,7 +5,6 @@ import Link from "next/link";
 import { Menu, X } from "lucide-react";
 import HeaderNavButtons from "./headerNavButtons";
 import ThemeToggle from "../theme/themeToggle";
-import LanguageToggle from "../languageToggle/languageToggle";
 import CartDrawer from "../cart/cartDrawer";
 import { PAGE_PAD } from "@/app/_lib/uiClasses";
 
@@ -37,7 +36,6 @@ export default function Header() {
 
         <div className="flex flex-row flex-nowrap items-center gap-[0.15rem] border-l border-olive-deep/[0.14] pl-[0.85rem] max-[900px]:gap-0 max-[900px]:border-l-0 max-[900px]:pl-0">
           <ThemeToggle />
-          <LanguageToggle showLabel={false} />
           <CartDrawer id="cart-drawer-desktop" />
         </div>
 
@@ -58,9 +56,6 @@ export default function Header() {
           <ul className="flex flex-col items-start gap-[0.35rem] text-[0.78rem] font-normal uppercase tracking-[0.14em] text-text">
             <HeaderNavButtons onItemClick={() => setMobileMenuOpen(false)} />
           </ul>
-          <div className="mt-4 flex items-center justify-between border-t border-olive-deep/10 pt-4">
-            <LanguageToggle />
-          </div>
         </div>
       )}
     </header>
