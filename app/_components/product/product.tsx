@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef, type MouseEvent } from "react";
+import { useState, type MouseEvent } from "react";
 import Link from "next/link";
 import { useI18n, money } from "@/app/_lib/i18n";
 import type { ProductShape } from "@/app/_data/products";
@@ -8,71 +8,58 @@ import ResponsiveImage, { IMAGE_WIDTHS } from "../media/responsiveImage";
 
 export default function Product({ product }: { product: ProductShape }) {
   const { t } = useI18n();
-  const [activePhoto, setActivePhoto] = useState(0);
-  const [galleryActive, setGalleryActive] = useState(false);
-  const mediaRef = useRef<HTMLDivElement>(null);
-  const photos = galleryActive ? product.gallery : product.gallery.slice(0, 1);
+  const [frame, setFrame] = useState(0);
 
-  const handleMouseMove = (e: MouseEvent<HTMLDivElement>) => {
-    if (!mediaRef.current || product.gallery.length < 2) return;
-    const rect = mediaRef.current.getBoundingClientRect();
+  function scrub(event: MouseEvent<HTMLAnchorElement>) {
+    if (product.gallery.length < 2) return;
+    if (!window.matchMedia("(hover: hover) and (pointer: fine)").matches) return;
+    const rect = event.currentTarget.getBoundingClientRect();
     if (!rect.width) return;
-    const x = Math.min(0.999, Math.max(0, (e.clientX - rect.left) / rect.width));
-    const nextIndex = Math.min(
-      product.gallery.length - 1,
-      Math.floor(x * product.gallery.length),
+    const ratio = Math.min(0.999, Math.max(0, (event.clientX - rect.left) / rect.width));
+    setFrame(
+      Math.min(
+        product.gallery.length - 1,
+        Math.floor(ratio * product.gallery.length),
+      ),
     );
-    if (nextIndex !== activePhoto) {
-      setActivePhoto(nextIndex);
-    }
-  };
-
-  const handleMouseLeave = () => {
-    setActivePhoto(0);
-    setGalleryActive(false);
-  };
+  }
 
   return (
     <article className="reveal group flex w-full cursor-pointer flex-col">
       <Link
         href={`/products/${product.slug}`}
-        className="relative block aspect-square w-full overflow-hidden bg-ivory"
+        className="relative block aspect-square w-full overflow-hidden bg-ivory [transition:background-color_var(--theme-time)_var(--theme-ease)]"
+        data-scrub
+        onMouseMove={scrub}
+        onMouseLeave={() => setFrame(0)}
       >
-        <div
-          ref={mediaRef}
-          onMouseEnter={() => {
-            if (product.gallery.length > 1) setGalleryActive(true);
-          }}
-          onMouseMove={handleMouseMove}
-          onMouseLeave={handleMouseLeave}
-          className="relative h-full w-full cursor-pointer select-none"
+        <span
+          className="absolute inset-0 flex h-full w-full transition-transform duration-500 ease-[var(--ease)] motion-reduce:transition-none"
+          style={{ transform: `translateX(-${frame * 100}%)` }}
         >
-          {photos.map((src, i) => (
-            <ResponsiveImage
+          {product.gallery.map((src, index) => (
+            <span
               key={src}
-              src={src}
-              alt={t(`${product.prefix}.alt`)}
-              widths={IMAGE_WIDTHS.product}
-              sizes="(max-width: 640px) calc(100vw - 48px), (max-width: 980px) 50vw, 33vw"
-              fill
-              loading="lazy"
-              fetchPriority="low"
-              className={`object-contain transition-opacity duration-150 ${
-                i === activePhoto
-                  ? "z-10 opacity-100"
-                  : "pointer-events-none z-0 opacity-0"
-              }`}
-            />
+              className="relative block h-full w-full shrink-0 grow-0 basis-full"
+            >
+              <ResponsiveImage
+                src={src}
+                alt={index === 0 ? t(`${product.prefix}.alt`) : ""}
+                widths={IMAGE_WIDTHS.product}
+                sizes="(max-width: 640px) calc(100vw - 48px), (max-width: 980px) 50vw, 33vw"
+                fill
+                loading="lazy"
+                fetchPriority="low"
+                className="object-contain"
+              />
+            </span>
           ))}
-        </div>
+        </span>
       </Link>
 
       <div className="flex flex-col px-[0.1rem] pt-[1.35rem]">
         <h3 className="m-0 font-display text-[1.55rem] font-medium leading-tight text-olive-deep">
-          <Link
-            href={`/products/${product.slug}`}
-            className="text-inherit transition-opacity hover:opacity-70"
-          >
+          <Link href={`/products/${product.slug}`} className="text-inherit">
             {t(`${product.prefix}.name`)}
           </Link>
         </h3>
@@ -86,7 +73,7 @@ export default function Product({ product }: { product: ProductShape }) {
           <Link
             href={`/products/${product.slug}`}
             aria-label={`${t("product.view")} — ${t(`${product.prefix}.name`)}`}
-            className="border-b border-olive/40 pb-[0.12rem] text-[0.72rem] uppercase tracking-[0.18em] text-olive transition-colors hover:border-olive-deep hover:text-olive-deep group-hover:border-olive-deep group-hover:text-olive-deep"
+            className="border-b border-olive/40 pb-[0.12rem] text-[0.72rem] uppercase tracking-[0.18em] text-olive hover:border-olive-deep hover:text-olive-deep focus-visible:border-olive-deep focus-visible:text-olive-deep group-hover:border-olive-deep group-hover:text-olive-deep"
           >
             {t("product.view")}
           </Link>
