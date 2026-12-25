@@ -11,10 +11,17 @@ import {
   payErrorBody,
   paymentBody,
   quoteOrder,
+  referenceForKey,
 } from "@/app/_lib/pay";
 import { errorBody, HttpError } from "@/app/_lib/http";
+import { isPaidStatus } from "@/app/_lib/orderReconcile";
 import { currentCustomerSession } from "@/app/_lib/customerSession";
-import { createOrder, findOrderByReference } from "@/app/_lib/store";
+import {
+  createOrder,
+  findOrderByPaymentId,
+  findOrderByReference,
+  updateOrderPayment,
+} from "@/app/_lib/store";
 import { sendOrderEmail } from "@/app/_lib/email";
 import {
   catalogQuoteItems,
@@ -22,6 +29,41 @@ import {
   selectedShipping,
 } from "@/app/_lib/shipping";
 import { clientIp, rateLimit, tooManyRequests } from "@/app/_lib/rateLimit";
+
+function storedLines(raw: string) {
+  try {
+    const parsed = JSON.parse(raw || "[]");
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function sameLines(
+  stored: unknown[],
+  expected: { id: string; quantity: number; unit_price: number }[],
+) {
+  if (stored.length !== expected.length) return false;
+  const byId = new Map<string, { quantity: number; cents: number }>();
+  for (const raw of stored) {
+    if (!raw || typeof raw !== "object") return false;
+    const item = raw as Record<string, unknown>;
+    const id = String(item.id || "");
+    if (!id || byId.has(id)) return false;
+    byId.set(id, {
+      quantity: Number(item.quantity),
+      cents: Math.round(Number(item.unit_price) * 100),
+    });
+  }
+  return expected.every((line) => {
+    const item = byId.get(line.id);
+    return Boolean(
+      item &&
+        item.quantity === line.quantity &&
+        item.cents === Math.round(line.unit_price * 100),
+    );
+  });
+}
 
 export async function POST(request: Request) {
   if (!originOk(request)) {
@@ -42,20 +84,10 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: false, error: state.error }, { status: 503 });
   }
 
-  const reference = `haru-${crypto.randomUUID().replace(/-/g, "").slice(0, 20)}`;
+  const key = idempotencyKey(data.idempotencyKey);
+  const reference = referenceForKey(key);
   const notice = state.publicBase ? `${state.publicBase}/api/pay/webhook` : "";
   try {
-    const address = cleanAddress({
-      ...(data.address && typeof data.address === "object" ? data.address : {}),
-      whatsapp: data.whatsapp,
-    });
-    if (!address.whatsapp) {
-      address.whatsapp = String(data.whatsapp || "").replace(/\D/g, "").slice(0, 15);
-    }
-    if (!addressReady(address)) throw new PayError("address");
-
-    // O frete é recotado aqui. O preço e o serviço vêm do CEP confirmado no
-    // endereço, nunca de um valor de frete enviado pelo navegador.
     const shippingInput =
       data.shipping && typeof data.shipping === "object"
         ? (data.shipping as Record<string, unknown>)
@@ -63,6 +95,54 @@ export async function POST(request: Request) {
     const serviceId = String(shippingInput.serviceId || "");
     // Sem serviço de envio escolhido o pedido não sai: antes a loja cobrava só os produtos.
     if (!serviceId) throw new PayError("shipping");
+
+    // A mesma chave de idempotência devolve o mesmo pedido, mesmo se a resposta
+    // anterior se perdeu no caminho. Confere o conteúdo antes de confiar no replay.
+    const existing = await findOrderByReference(reference);
+    if (existing) {
+      if (existing.customerId !== customer.id || existing.live !== state.live) {
+        throw new PayError("idempotency", 409);
+      }
+      const base = quoteOrder(
+        data.items,
+        String(data.coupon || ""),
+        state.live,
+        existing.shippingCents,
+      );
+      if (
+        existing.shippingService !== serviceId ||
+        existing.subtotalCents !== Math.round(base.subtotal * 100) ||
+        existing.discountCents !== Math.round(base.discount * 100) ||
+        existing.totalCents !== base.total_cents ||
+        existing.coupon !== (base.coupon?.code || "") ||
+        !sameLines(storedLines(existing.itemsJson), base.lines)
+      ) {
+        throw new PayError("idempotency", 409);
+      }
+      if (existing.paymentId) {
+        return NextResponse.json({
+          ok: true,
+          id: existing.paymentId,
+          status: existing.paymentStatus,
+          status_detail: existing.statusDetail,
+          reference,
+          live: existing.live,
+        });
+      }
+    }
+
+    const rawAddress =
+      data.address && typeof data.address === "object"
+        ? (data.address as Record<string, unknown>)
+        : {};
+    const address = cleanAddress({
+      ...rawAddress,
+      whatsapp: data.whatsapp || rawAddress.whatsapp,
+    });
+    if (!addressReady(address)) throw new PayError("address");
+
+    // O frete é recotado aqui. O preço e o serviço vêm do CEP confirmado no
+    // endereço, nunca de um valor de frete enviado pelo navegador.
     const base = quoteOrder(data.items, String(data.coupon || ""), state.live);
     const rate = await selectedShipping(
       address.cep,
@@ -78,50 +158,95 @@ export async function POST(request: Request) {
       data.formData && typeof data.formData === "object"
         ? (data.formData as Record<string, unknown>)
         : {};
-    const body = paymentBody(form, order, customer.email, address, reference, notice);
-    const payment = await mpRequest(
-      "POST",
-      MP_PAYMENTS,
-      state.token,
-      body,
-      idempotencyKey(data.idempotencyKey),
-    );
+    const sessionKey = String(data.sessionId || "").slice(0, 80);
+    const body = paymentBody(form, order, customer.email, address, reference, notice, {
+      customer_id: customer.id,
+      session_id: sessionKey,
+      shipping_service: rate.serviceId,
+      address_complement: address.complement,
+    });
+    const payment = await mpRequest("POST", MP_PAYMENTS, state.token, body, key);
     const paymentId = payment.id != null ? String(payment.id) : "";
+    if (!/^\d+$/.test(paymentId)) throw new PayError("gateway", 502);
+    const paymentStatus = String(payment.status || "pending");
+    const statusDetail = String(payment.status_detail || "");
+    const orderLive = typeof payment.live_mode === "boolean" ? payment.live_mode : state.live;
+    let finalStatus = paymentStatus;
+    let finalDetail = statusDetail;
+    let finalLive = orderLive;
     try {
-      await createOrder({
-        reference,
-        paymentId,
-        email: customer.email,
-        whatsapp: address.whatsapp,
-        name: address.name,
-        address,
-        items: order.lines,
-        subtotalCents: Math.round(order.subtotal * 100),
-        discountCents: Math.round(order.discount * 100),
-        shippingCents: order.shipping_cents,
-        shippingService: rate.serviceId,
-        shippingName: rate.company ? `${rate.company} ${rate.name}` : rate.name,
-        shippingQuoteJson: JSON.stringify(snapshot),
-        totalCents: order.total_cents,
-        paymentStatus: String(payment.status || "pending"),
-        statusDetail: String(payment.status_detail || ""),
-        live: state.live,
-        sessionId: String(data.sessionId || "").slice(0, 80),
-        coupon: order.coupon?.code || "",
-        customerId: customer.id,
-      });
-    } catch {
-      /* o pagamento já existe no Mercado Pago; o painel reconcilia pelo webhook */
+      const current = await findOrderByReference(reference);
+      if (current) {
+        if (
+          current.customerId !== customer.id ||
+          (current.paymentId && current.paymentId !== paymentId)
+        ) {
+          throw new PayError("idempotency", 409);
+        }
+        if (!current.paymentId) {
+          await updateOrderPayment(
+            { reference },
+            paymentStatus,
+            statusDetail,
+            paymentId,
+            current.paymentStatus,
+          );
+        }
+        const saved = await findOrderByReference(reference);
+        if (saved) {
+          finalStatus = saved.paymentStatus;
+          finalDetail = saved.statusDetail;
+          finalLive = saved.live;
+        }
+      } else {
+        await createOrder({
+          reference,
+          paymentId,
+          email: customer.email,
+          whatsapp: address.whatsapp,
+          name: address.name,
+          address,
+          items: order.lines,
+          subtotalCents: Math.round(order.subtotal * 100),
+          discountCents: Math.round(order.discount * 100),
+          shippingCents: order.shipping_cents,
+          shippingService: rate.serviceId,
+          shippingName: rate.company ? `${rate.company} ${rate.name}` : rate.name,
+          shippingQuoteJson: JSON.stringify(snapshot),
+          totalCents: order.total_cents,
+          paymentStatus,
+          statusDetail,
+          live: orderLive,
+          sessionId: sessionKey,
+          coupon: order.coupon?.code || "",
+          customerId: customer.id,
+        });
+      }
+    } catch (error) {
+      if (error instanceof PayError) throw error;
+      const saved =
+        (await findOrderByPaymentId(paymentId).catch(() => undefined)) ||
+        (await findOrderByReference(reference).catch(() => undefined));
+      if (saved) {
+        finalStatus = saved.paymentStatus;
+        finalDetail = saved.statusDetail;
+        finalLive = saved.live;
+      } else {
+        console.error(
+          "pay/process: falha ao gravar pedido",
+          reference,
+          error instanceof Error ? error.message : "erro",
+        );
+      }
     }
     // E-mail é best-effort: não atrasa nem derruba a resposta do checkout.
-    const paymentStatus = String(payment.status || "pending");
     after(async () => {
       try {
         const order = await findOrderByReference(reference);
         if (!order) return;
-        if (paymentStatus === "approved") {
+        if (isPaidStatus(order.paymentStatus)) {
           await sendOrderEmail("paid", order);
-        } else if (paymentStatus === "pending" || paymentStatus === "in_process") {
+        } else if (order.paymentStatus === "pending" || order.paymentStatus === "in_process") {
           await sendOrderEmail("received", order);
         }
       } catch (error) {
@@ -130,17 +255,20 @@ export async function POST(request: Request) {
     });
     return NextResponse.json({
       ok: true,
-      id: payment.id ?? null,
-      status: payment.status || "",
-      status_detail: payment.status_detail || "",
+      id: paymentId,
+      status: finalStatus,
+      status_detail: finalDetail,
       reference,
-      live: state.live,
+      live: finalLive,
     });
   } catch (err) {
     // Só o código e o detalhe público do erro: nada do cartão nem do comprador.
     if (err instanceof PayError) {
       console.warn("pay/process recusado:", err.code, err.detail);
-      return NextResponse.json(payErrorBody(err), { status: err.status });
+      return NextResponse.json(payErrorBody(err), {
+        status: err.status,
+        headers: err.retryAfter > 0 ? { "Retry-After": String(err.retryAfter) } : undefined,
+      });
     }
     if (err instanceof HttpError) {
       console.warn("pay/process recusado:", err.status, err.code);

@@ -251,6 +251,7 @@ export async function updateOrderPayment(
   paymentStatus: string,
   statusDetail: string,
   attachPaymentId = "",
+  expectedStatus = "",
 ): Promise<number> {
   const where: string[] = [];
   const whereParams: SqlParam[] = [];
@@ -265,6 +266,10 @@ export async function updateOrderPayment(
   if (match.paymentId) {
     where.push("payment_id=?");
     whereParams.push(match.paymentId);
+  }
+  if (expectedStatus) {
+    where.push("payment_status=?");
+    whereParams.push(expectedStatus);
   }
   if (where.length === 0) return 0;
 

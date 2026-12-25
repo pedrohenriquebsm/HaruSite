@@ -1,5 +1,11 @@
 import { NextResponse } from "next/server";
-import { credentialState, mpPaymentUrl, mpRequest, PayError, payErrorBody } from "@/app/_lib/pay";
+import {
+  mpPaymentUrl,
+  mpRequest,
+  PayError,
+  payErrorBody,
+  webhookAccessToken,
+} from "@/app/_lib/pay";
 import { reconcilePayment } from "@/app/_lib/orderReconcile";
 import { currentCustomerSession } from "@/app/_lib/customerSession";
 import { findOrderByPaymentId } from "@/app/_lib/store";
@@ -19,35 +25,44 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
   if (!order || order.customerId !== session.customer.id) {
     return NextResponse.json({ ok: false, error: "unknown" }, { status: 404, headers: NO_STORE });
   }
-  const state = credentialState();
-  if (!state.token) {
+  const token = webhookAccessToken();
+  if (!token) {
     return NextResponse.json(
-      { ok: false, error: state.error || "missing_credentials" },
+      { ok: false, error: "missing_credentials" },
       { status: 503, headers: NO_STORE },
     );
   }
   try {
-    const payment = await mpRequest("GET", mpPaymentUrl(id), state.token);
-    if (String(payment.external_reference || "") !== order.reference) {
+    const payment = await mpRequest("GET", mpPaymentUrl(id), token);
+    if (
+      String(payment.id ?? "") !== id ||
+      String(payment.external_reference || "") !== order.reference
+    ) {
       return NextResponse.json({ ok: false, error: "unknown" }, { status: 404, headers: NO_STORE });
     }
-    const found = await reconcilePayment(payment);
-    if (!found) {
-      return NextResponse.json({ ok: false, error: "unknown" }, { status: 404, headers: NO_STORE });
+    const result = await reconcilePayment(payment);
+    if (!result.ok) {
+      console.error("pay/payments não conciliou:", id, result.reason);
+      const status = result.reason === "update" || result.reason === "create" ? 503 : 422;
+      return NextResponse.json({ ok: false, error: "reconcile" }, { status, headers: NO_STORE });
     }
+    const latest = (await findOrderByPaymentId(id)) || order;
     return NextResponse.json(
       {
         ok: true,
-        id: payment.id,
-        status: String(payment.status || ""),
-        status_detail: String(payment.status_detail || ""),
+        id: latest.paymentId || String(payment.id || ""),
+        status: latest.paymentStatus,
+        status_detail: latest.statusDetail,
       },
       { headers: NO_STORE },
     );
   } catch (err) {
     if (err instanceof PayError) {
-      return NextResponse.json(payErrorBody(err), { status: err.status, headers: NO_STORE });
+      const headers: Record<string, string> = { ...NO_STORE };
+      if (err.retryAfter > 0) headers["Retry-After"] = String(err.retryAfter);
+      return NextResponse.json(payErrorBody(err), { status: err.status, headers });
     }
+    console.error("pay/payments falhou:", id, err instanceof Error ? err.message : "erro");
     return NextResponse.json({ ok: false, error: "gateway" }, { status: 500, headers: NO_STORE });
   }
 }

@@ -110,13 +110,19 @@ volta em `/api/melhor-envio/callback`.
 | `MP_PUBLIC_KEY` | Chave pública. |
 | `MP_ACCESS_TOKEN` | Token do servidor. Nunca no navegador nem no Git. |
 | `MP_MODE` | `test` ou `live`. |
-| `MP_PUBLIC_BASE` | URL `https` pública, só para o webhook. |
-| `MP_WEBHOOK_SECRET` | Obrigatório em produção/live: confere o HMAC e a janela de tempo do webhook. Sem ele, o webhook é recusado em produção. |
+| `MP_PUBLIC_BASE` | URL `https` pública usada no `notification_url` do webhook, em teste e em produção. Sem ela o checkout não registra webhook e só o polling atualiza o pedido. |
+| `MP_WEBHOOK_SECRET` | Obrigatório em produção: confere o HMAC e a janela de tempo (5 min) do webhook. A URL cadastrada no Mercado Pago é `https://<MP_PUBLIC_BASE>/api/pay/webhook`; sem o segredo, o webhook é recusado em produção. |
 
 Chave que começa com `TEST-` fica em teste mesmo com `MP_MODE=live`. Cobrança
 real só acontece com chave de produção e `MP_MODE=live`. Sem chave, a loja e o
 admin abrem; o pagamento responde que a credencial falta. O cupom `HARU10`
 (10%) só vale em teste e incide sobre os produtos, não sobre o frete.
+
+No painel do Mercado Pago, o webhook é do tipo pagamento e aponta para
+`https://<MP_PUBLIC_BASE>/api/pay/webhook`. O mesmo `MP_PUBLIC_BASE` é usado
+com credenciais de teste e de produção. O checkout envia uma chave de
+idempotência estável por tentativa; repetir a mesma tentativa devolve o mesmo
+pagamento e pedido, sem cobrar duas vezes.
 
 O preço cobrado é o do catálogo no servidor (`p1` 4200, `p2` 7500, `p4` 14500
 centavos). O valor que o navegador manda é ignorado.

@@ -7,11 +7,16 @@ import {
   selectedShipping,
   type ShippingRate,
 } from "@/app/_lib/shipping";
+import { clientIp, rateLimit, tooManyRequests } from "@/app/_lib/rateLimit";
+
+const NO_STORE = { "Cache-Control": "no-store" };
 
 export async function POST(request: Request) {
   if (!originOk(request)) {
-    return NextResponse.json({ ok: false, error: "origin" }, { status: 403 });
+    return NextResponse.json({ ok: false, error: "origin" }, { status: 403, headers: NO_STORE });
   }
+  const limited = await rateLimit(`pay-quote:${clientIp(request)}`, 60, 60_000);
+  if (!limited.ok) return tooManyRequests("rate", limited.retryAfter);
   const data = (await request.json().catch(() => null)) as
     | {
         items?: unknown;
@@ -45,7 +50,7 @@ export async function POST(request: Request) {
       shippingName: rate ? (rate.company ? `${rate.company} ${rate.name}` : rate.name) : "",
       total: order.total,
       ...(order.coupon ?? {}),
-    });
+    }, { headers: NO_STORE });
   } catch (err) {
     if (err instanceof PayError) {
       return NextResponse.json(payErrorBody(err), { status: err.status });

@@ -3,7 +3,7 @@
  * Chaves do Mercado Pago só entram por variável de ambiente.
  */
 
-import { createHmac, timingSafeEqual } from "crypto";
+import { createHash, createHmac, randomUUID, timingSafeEqual } from "crypto";
 import { PRODUCTS } from "@/app/_data/products";
 import { adminUrl } from "./site";
 
@@ -11,12 +11,14 @@ export class PayError extends Error {
   code: string;
   status: number;
   detail: string;
+  retryAfter: number;
 
-  constructor(code: string, status = 400, detail = "") {
+  constructor(code: string, status = 400, detail = "", retryAfter = 0) {
     super(code);
     this.code = code;
     this.status = status;
     this.detail = detail;
+    this.retryAfter = retryAfter;
   }
 }
 
@@ -80,21 +82,55 @@ export function moneyCents(value: unknown) {
   return Math.round(n * 100);
 }
 
+function cleanPublicBase(raw: string) {
+  const value = raw.trim().replace(/\/+$/, "");
+  if (!value) return "";
+  try {
+    const url = new URL(value);
+    if (
+      url.protocol !== "https:" ||
+      url.username ||
+      url.password ||
+      url.search ||
+      url.hash ||
+      /\s/.test(value)
+    ) {
+      return "";
+    }
+    const path = url.pathname === "/" ? "" : url.pathname.replace(/\/+$/, "");
+    return `${url.origin}${path}`;
+  } catch {
+    return "";
+  }
+}
+
+export function webhookAccessToken() {
+  const token = (process.env.MP_ACCESS_TOKEN || "").trim();
+  if (!token || token.includes("COLE_AQUI")) return "";
+  return token;
+}
+
+function configuredLive() {
+  const publicKey = (process.env.MP_PUBLIC_KEY || "").trim();
+  const mode = (process.env.MP_MODE || "").trim().toLowerCase();
+  if (publicKey.startsWith("TEST-") || mode === "test") return false;
+  return mode === "live";
+}
+
 export function credentialState() {
   const publicKey = (process.env.MP_PUBLIC_KEY || "").trim();
-  const token = (process.env.MP_ACCESS_TOKEN || "").trim();
+  const token = webhookAccessToken();
   const mode = (process.env.MP_MODE || "").trim().toLowerCase();
-  const publicBase = (process.env.MP_PUBLIC_BASE || "").trim().replace(/\/+$/, "");
-  if (!publicKey || !token || publicKey.includes("COLE_AQUI") || token.includes("COLE_AQUI")) {
+  const publicBase = cleanPublicBase(process.env.MP_PUBLIC_BASE || "");
+  if (!publicKey || !token || publicKey.includes("COLE_AQUI")) {
     return { ok: false, error: "missing_credentials", live: false, token: "", publicKey: "", publicBase: "" };
   }
   // Credenciais de teste novas do Mercado Pago também começam com APP_USR-.
   if (publicKey.startsWith("TEST-") || mode === "test") {
-    return { ok: true, error: "", live: false, token, publicKey, publicBase: "" };
+    return { ok: true, error: "", live: false, token, publicKey, publicBase };
   }
   if (mode === "live") {
-    const base = publicBase.startsWith("https://") && !publicBase.includes(" ") ? publicBase : "";
-    return { ok: true, error: "", live: true, token, publicKey, publicBase: base };
+    return { ok: true, error: "", live: true, token, publicKey, publicBase };
   }
   return { ok: false, error: "confirm_live", live: false, token: "", publicKey, publicBase: "" };
 }
@@ -191,19 +227,22 @@ export function addressReady(address: Address) {
  * Exige o HMAC do Mercado Pago e uma janela temporal curta em produção/live.
  * Sem segredo, aceita apenas ambientes locais de teste (nunca produção/live).
  */
-export function webhookTrusted(request: Request) {
+export function webhookTrusted(request: Request, bodyDataId = "") {
   const secret = (process.env.MP_WEBHOOK_SECRET || "").trim();
-  if (!secret) return !credentialState().live && process.env.NODE_ENV !== "production";
+  if (!secret) {
+    return process.env.NODE_ENV !== "production" && !configuredLive();
+  }
   const url = new URL(request.url);
-  const dataId = (url.searchParams.get("data.id") || url.searchParams.get("id") || "").toLowerCase();
+  const fromQuery = url.searchParams.get("data.id") || url.searchParams.get("id") || "";
+  const dataId = (fromQuery || bodyDataId).trim().toLowerCase();
   const requestId = request.headers.get("x-request-id") || "";
   const signature = request.headers.get("x-signature") || "";
-  const parts = new Map(
-    signature.split(",").map((part) => {
-      const index = part.indexOf("=");
-      return [part.slice(0, index).trim(), part.slice(index + 1).trim()] as const;
-    }),
-  );
+  const parts = new Map<string, string>();
+  for (const part of signature.split(",")) {
+    const index = part.indexOf("=");
+    if (index <= 0) continue;
+    parts.set(part.slice(0, index).trim(), part.slice(index + 1).trim());
+  }
   const ts = parts.get("ts") || "";
   const v1 = parts.get("v1") || "";
   if (!dataId || !ts || !v1) return false;
@@ -217,6 +256,29 @@ export function webhookTrusted(request: Request) {
   const b = Buffer.from(expected);
   if (a.length !== b.length) return false;
   return timingSafeEqual(a, b);
+}
+
+function validCpf(digits: string) {
+  if (!/^\d{11}$/.test(digits) || /^(\d)\1{10}$/.test(digits)) return false;
+  const digit = (length: number) => {
+    let sum = 0;
+    for (let i = 0; i < length; i += 1) sum += Number(digits[i]) * (length + 1 - i);
+    const rest = (sum * 10) % 11;
+    return rest === 10 ? 0 : rest;
+  };
+  return digit(9) === Number(digits[9]) && digit(10) === Number(digits[10]);
+}
+
+function validCnpj(digits: string) {
+  if (!/^\d{14}$/.test(digits) || /^(\d)\1{13}$/.test(digits)) return false;
+  const weights1 = [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
+  const weights2 = [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
+  const digit = (weights: number[]) => {
+    const sum = weights.reduce((acc, weight, index) => acc + Number(digits[index]) * weight, 0);
+    const rest = sum % 11;
+    return rest < 2 ? 0 : 11 - rest;
+  };
+  return digit(weights1) === Number(digits[12]) && digit(weights2) === Number(digits[13]);
 }
 
 function payerFrom(form: Record<string, unknown>, email: string, address: Address) {
@@ -234,8 +296,12 @@ function payerFrom(form: Record<string, unknown>, email: string, address: Addres
     : {};
   const kind = String(ident.type || "");
   const number = String(ident.number || "").replace(/\D/g, "");
-  if ((kind === "CPF" || kind === "CNPJ") && number) {
-    payer.identification = { type: kind, number };
+  if (kind === "CPF" || kind === "CNPJ") {
+    if (number) {
+      const valid = kind === "CPF" ? validCpf(number) : validCnpj(number);
+      if (!valid) throw new PayError("payer");
+      payer.identification = { type: kind, number };
+    }
   }
   if (!payer.first_name && address.name) {
     const space = address.name.indexOf(" ");
@@ -244,16 +310,14 @@ function payerFrom(form: Record<string, unknown>, email: string, address: Addres
       payer.last_name = address.name.slice(space + 1).trim().slice(0, 60);
     }
   }
-  if (address.cep.length === 8) {
-    payer.address = {
-      zip_code: address.cep,
-      street_name: address.street || "Rua",
-      street_number: address.number || "S/N",
-      neighborhood: address.district || "Centro",
-      city: address.city || "Cidade",
-      federal_unit: address.uf || "SP",
-    };
-  }
+  payer.address = {
+    zip_code: address.cep,
+    street_name: address.street,
+    street_number: address.number,
+    neighborhood: address.district,
+    city: address.city,
+    federal_unit: address.uf,
+  };
   return payer;
 }
 
@@ -264,6 +328,7 @@ export function paymentBody(
   address: Address,
   reference: string,
   notificationUrl = "",
+  extraMetadata: Record<string, string> = {},
 ) {
   if (!addressReady(address)) throw new PayError("address");
   const method = String(form.payment_method_id || "").trim();
@@ -281,6 +346,16 @@ export function paymentBody(
       unit_price: centsAmount(order.shipping_cents),
     });
   }
+  const metadata: Record<string, string> = {
+    cep: address.cep,
+    city: address.city,
+    uf: address.uf,
+  };
+  if (order.coupon?.code) metadata.coupon = order.coupon.code;
+  for (const [key, value] of Object.entries(extraMetadata)) {
+    const clean = clip(value, 80);
+    if (clean) metadata[key] = clean;
+  }
   const body: Record<string, unknown> = {
     transaction_amount: centsAmount(order.total_cents),
     description: order.description,
@@ -295,12 +370,13 @@ export function paymentBody(
           zip_code: address.cep,
           street_name: address.street,
           street_number: address.number,
+          neighborhood: address.district,
           city_name: address.city,
           state_name: address.uf,
         },
       },
     },
-    metadata: { cep: address.cep, city: address.city, uf: address.uf },
+    metadata,
   };
   if (notificationUrl) body.notification_url = notificationUrl;
   if (typeof form.token === "string" && form.token) body.token = form.token;
@@ -311,7 +387,11 @@ export function paymentBody(
     }
     body.installments = installments;
   }
-  if (form.issuer_id != null && form.issuer_id !== "") body.issuer_id = String(form.issuer_id).slice(0, 12);
+  if (form.issuer_id != null && form.issuer_id !== "") {
+    const issuer = String(form.issuer_id).trim();
+    if (!/^\d{1,12}$/.test(issuer)) throw new PayError("payer");
+    body.issuer_id = issuer;
+  }
   return body;
 }
 
@@ -332,6 +412,16 @@ function publicDetail(payload: unknown) {
     text = text.slice(0, 180).replaceAll("APP_USR", "").replaceAll("TEST-", "");
   }
   return text;
+}
+
+function retryAfterSeconds(value: string | null) {
+  if (!value) return 60;
+  const trimmed = value.trim();
+  const seconds = Number(trimmed);
+  if (Number.isFinite(seconds) && seconds >= 0) return Math.max(1, Math.ceil(seconds));
+  const date = Date.parse(trimmed);
+  if (Number.isFinite(date)) return Math.max(1, Math.ceil((date - Date.now()) / 1000));
+  return 60;
 }
 
 export async function mpRequest(
@@ -368,8 +458,17 @@ export async function mpRequest(
     }
   }
   if (!response.ok) {
-    const code = response.status === 401 || response.status === 403 ? "credentials" : "gateway";
-    throw new PayError(code, 502, publicDetail(parsed));
+    const detail = publicDetail(parsed);
+    const status = response.status;
+    if (status === 401 || status === 403) throw new PayError("credentials", 502, detail);
+    if (status === 400 || status === 422) throw new PayError("payment", 400, detail);
+    if (status === 404) throw new PayError("not_found", 404, detail);
+    if (status === 409) throw new PayError("idempotency", 409, detail);
+    if (status === 429) {
+      const wait = retryAfterSeconds(response.headers.get("retry-after"));
+      throw new PayError("rate", 429, detail, wait);
+    }
+    throw new PayError("gateway", 502, detail);
   }
   return (parsed && typeof parsed === "object" ? parsed : {}) as Record<string, unknown>;
 }
@@ -380,8 +479,13 @@ export function mpPaymentUrl(id: string) {
 
 export function idempotencyKey(raw: unknown) {
   const text = String(raw || "");
-  if (/^[A-Za-z0-9-]{8,80}$/.test(text)) return text;
-  return crypto.randomUUID();
+  if (/^[A-Za-z0-9-]{8,64}$/.test(text)) return text;
+  return randomUUID();
+}
+
+/** Referência estável para a mesma chave de idempotência (sem migração). */
+export function referenceForKey(key: string) {
+  return `haru-${createHash("sha256").update(key).digest("hex").slice(0, 24)}`;
 }
 
 export function originOk(request: Request, requireOrigin = false) {
@@ -436,7 +540,11 @@ export function originOk(request: Request, requireOrigin = false) {
 }
 
 export function payErrorBody(err: PayError) {
-  const payload: { ok: false; error: string; detail?: string } = { ok: false, error: err.code };
+  const payload: { ok: false; error: string; detail?: string; retryAfter?: number } = {
+    ok: false,
+    error: err.code,
+  };
   if (err.detail) payload.detail = err.detail;
+  if (err.retryAfter > 0) payload.retryAfter = err.retryAfter;
   return payload;
 }

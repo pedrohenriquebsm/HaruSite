@@ -107,6 +107,29 @@ async function post(path: string, body: unknown): Promise<Record<string, unknown
   return { ...data, _status: response.status };
 }
 
+const PAID_STATUSES = new Set(["approved", "authorized"]);
+const FAILED_STATUSES = new Set(["rejected", "cancelled", "refunded", "charged_back"]);
+const POLL_INITIAL_MS = 5000;
+const POLL_MAX_MS = 30000;
+const POLL_MAX_AGE_MS = 15 * 60_000;
+
+function paymentErrorKey(error: unknown) {
+  switch (String(error || "")) {
+    case "shipping":
+      return "ship.err";
+    case "rate":
+      return "check.payRate";
+    case "address":
+      return "check.addrErr";
+    case "coupon":
+      return "check.couponErr";
+    case "missing_credentials":
+      return "check.payNoKey";
+    default:
+      return "check.payErr";
+  }
+}
+
 // Motivos de recusa do Mercado Pago que o comprador consegue resolver sozinho.
 const REJECT_KEYS: Record<string, string> = {
   cc_rejected_insufficient_amount: "check.rejFunds",
@@ -171,6 +194,8 @@ export default function CheckoutPanel({
   const brick = useRef<{ unmount: () => void } | null>(null);
   const quoteSeq = useRef(0);
   const saveDataRef = useRef(saveData);
+  const payKey = useRef("");
+  const payKeyScope = useRef("");
 
   const payloadItems = items.map((line) => ({ id: line.id, qty: line.qty }));
   const shippingItems = items.map((line) => ({ slug: line.slug, qty: line.qty }));
@@ -567,38 +592,71 @@ export default function CheckoutPanel({
                 /* salvar o perfil é opcional: o pagamento continua */
               }
             }
-            const payment = await post("/api/pay/process", {
-              items: payloadItems,
-              coupon: applied,
-              whatsapp: digits,
-              address: orderAddress,
-              shipping: {
-                cep: address.cep.replace(/\D/g, ""),
-                uf: address.uf.trim().toUpperCase(),
-                serviceId: shippingId,
-              },
-              formData,
-              sessionId: sessionId(),
-              idempotencyKey: crypto.randomUUID(),
-            });
-            if (payment._status === 401 || payment.error === "auth") {
+            const payerEmail = (account?.email || email).trim().toLowerCase();
+            const scope = JSON.stringify([
+              payerEmail,
+              orderAddress,
+              payloadItems,
+              applied,
+              shippingId,
+            ]);
+            if (!payKey.current || payKeyScope.current !== scope) {
+              payKey.current = crypto.randomUUID();
+              payKeyScope.current = scope;
+            }
+            let payment: Record<string, unknown>;
+            try {
+              payment = await post("/api/pay/process", {
+                items: payloadItems,
+                coupon: applied,
+                whatsapp: digits,
+                address: orderAddress,
+                shipping: {
+                  cep: address.cep.replace(/\D/g, ""),
+                  uf: address.uf.trim().toUpperCase(),
+                  serviceId: shippingId,
+                },
+                formData,
+                sessionId: sessionId(),
+                idempotencyKey: payKey.current,
+              });
+            } catch {
+              fail(t("check.payOff"));
+              throw new Error("network");
+            }
+            const httpStatus = Number(payment._status) || 0;
+            // Em erro definitivo ou resposta com pagamento, a próxima tentativa
+            // é outro checkout. Em rede/5xx/429 mantém a chave para replay seguro.
+            if (httpStatus > 0 && httpStatus < 500 && httpStatus !== 429) {
+              payKey.current = "";
+              payKeyScope.current = "";
+            }
+            if (httpStatus === 401 || payment.error === "auth") {
               await refreshAccount();
               fail(t("check.authErr"));
               setLinkSent(false);
               setStep("contact");
               throw new Error("auth");
             }
-            if (!payment.ok || payment.status === "rejected" || !payment.id) {
+            const paymentStatus = String(payment.status || "");
+            const statusDetail = String(payment.status_detail || "");
+            if (!payment.ok) {
+              fail(t(paymentErrorKey(payment.error)));
+              throw new Error("rejected");
+            }
+            if (!payment.id) {
+              fail(t("check.payErr"));
+              throw new Error("rejected");
+            }
+            if (FAILED_STATUSES.has(paymentStatus)) {
               const key =
-                payment.error === "shipping"
-                  ? "ship.err"
-                  : payment.status === "rejected"
-                    ? REJECT_KEYS[String(payment.status_detail || "")] || "check.payRejected"
-                    : "check.payErr";
+                paymentStatus === "rejected"
+                  ? REJECT_KEYS[statusDetail] || "check.payRejected"
+                  : "check.payFailed";
               fail(t(key));
               throw new Error("rejected");
             }
-            if (payment.status === "approved") {
+            if (PAID_STATUSES.has(paymentStatus)) {
               setStep("done");
               setNote(t("check.done"));
               onPaid();
@@ -634,20 +692,69 @@ export default function CheckoutPanel({
   useEffect(() => {
     if (!pendingId || step !== "pay") return;
     let gone = false;
-    const timer = window.setInterval(async () => {
-      const response = await fetch(`/api/pay/payments/${pendingId}`, { headers: { Accept: "application/json" } });
-      const body = (await response.json().catch(() => null)) as { status?: string } | null;
-      if (gone || !body) return;
-      if (body.status === "approved") {
+    let timer: number | undefined;
+    let delay = POLL_INITIAL_MS;
+    const started = Date.now();
+
+    const schedule = () => {
+      if (gone || Date.now() - started > POLL_MAX_AGE_MS) return;
+      timer = window.setTimeout(() => void poll(), delay);
+    };
+
+    async function poll() {
+      if (gone) return;
+      let response: Response;
+      try {
+        response = await fetch(`/api/pay/payments/${pendingId}`, {
+          headers: { Accept: "application/json" },
+          cache: "no-store",
+        });
+      } catch {
+        delay = Math.min(POLL_MAX_MS, Math.max(POLL_INITIAL_MS, delay * 2));
+        schedule();
+        return;
+      }
+      if (gone) return;
+      const body = (await response.json().catch(() => null)) as {
+        status?: string;
+        status_detail?: string;
+        retryAfter?: number;
+      } | null;
+      if (gone) return;
+      const status = String(body?.status || "");
+      if (response.ok && PAID_STATUSES.has(status)) {
         setStep("done");
         setNote(t("check.done"));
         onPaid();
-      } else if (body.status === "rejected" || body.status === "cancelled") {
-        fail(t("check.payRejected"));
+        return;
       }
-    }, 5000);
+      if (response.ok && FAILED_STATUSES.has(status)) {
+        const key =
+          status === "rejected"
+            ? REJECT_KEYS[String(body?.status_detail || "")] || "check.payRejected"
+            : "check.payFailed";
+        fail(t(key));
+        return;
+      }
+      if (response.status === 401 || response.status === 403) return;
+      if (response.status === 429) {
+        const retry =
+          Number(body?.retryAfter) || Number(response.headers.get("retry-after")) || 60;
+        delay = Math.min(60_000, Math.max(POLL_INITIAL_MS, retry * 1000, delay * 2));
+      } else if (!response.ok) {
+        delay = Math.min(POLL_MAX_MS, Math.max(POLL_INITIAL_MS, Math.round(delay * 1.5)));
+      } else {
+        delay = Math.min(POLL_MAX_MS, Math.round(delay * 1.5));
+      }
+      schedule();
+    }
 
-    fetch("/api/pay/config", { headers: { Accept: "application/json" } })
+    schedule();
+
+    fetch("/api/pay/config", {
+      headers: { Accept: "application/json" },
+      cache: "no-store",
+    })
       .then((res) => res.json())
       .then(async (config: { ok?: boolean; publicKey?: string }) => {
         if (gone || !config.ok || !config.publicKey || !window.MercadoPago) return;
@@ -672,7 +779,7 @@ export default function CheckoutPanel({
 
     return () => {
       gone = true;
-      window.clearInterval(timer);
+      if (timer !== undefined) window.clearTimeout(timer);
       brick.current?.unmount();
       brick.current = null;
     };
