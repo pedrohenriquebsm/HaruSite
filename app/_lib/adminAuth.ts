@@ -1,4 +1,4 @@
-import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+import { createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
 import { db } from "./db";
 
@@ -10,7 +10,17 @@ function secret() {
 }
 
 function hashToken(token: string) {
-  return createHash("sha256").update(token).digest("hex");
+  const key = secret();
+  if (!key) return "";
+  const password = process.env.ADMIN_PASSWORD || "";
+  // Inclui senha e segredo na chave: rotacionar qualquer um dos dois invalida
+  // as sessões administrativas já emitidas.
+  return createHmac("sha256", key)
+    .update("haru-admin-session-v1\0")
+    .update(password)
+    .update("\0")
+    .update(token)
+    .digest("hex");
 }
 
 export function adminConfigured() {
@@ -42,11 +52,13 @@ export async function createAdminSession(): Promise<{ token: string; expiresAt: 
 
 export async function revokeAdminSession(token: string | undefined): Promise<void> {
   if (!token) return;
-  await db.run("DELETE FROM admin_sessions WHERE token_hash=?", [hashToken(token)]);
+  const tokenHash = hashToken(token);
+  if (!tokenHash) return;
+  await db.run("DELETE FROM admin_sessions WHERE token_hash=?", [tokenHash]);
 }
 
 export async function tokenValid(token: string | undefined) {
-  if (!token || !secret()) return false;
+  if (!token || !adminConfigured()) return false;
   const row = await db.first<{ id: string }>(
     "SELECT id FROM admin_sessions WHERE token_hash=? AND expires_at>?",
     [hashToken(token), new Date().toISOString()],

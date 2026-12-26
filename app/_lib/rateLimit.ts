@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { NextResponse } from "next/server";
 import { db } from "./db";
 
@@ -5,9 +7,25 @@ function cleanIp(value: string | null) {
   return (value || "").trim().slice(0, 64);
 }
 
+function onCloudflareWorker() {
+  try {
+    return Boolean(getCloudflareContext().env);
+  } catch {
+    return false;
+  }
+}
+
 export function clientIp(request: Request): string {
-  const cf = cleanIp(request.headers.get("cf-connecting-ip"));
-  if (cf) return cf;
+  // A Cloudflare sobrescreve CF-Connecting-IP na borda; fora do Worker o
+  // cabeçalho pode ser forjado pelo cliente. Só confie nele quando estamos
+  // realmente no Worker (ou com configuração explícita de borda confiável).
+  const trustCf =
+    onCloudflareWorker() ||
+    /^(1|true|yes|on)$/i.test((process.env.TRUST_CF_CONNECTING_IP || "").trim());
+  if (trustCf) {
+    const cf = cleanIp(request.headers.get("cf-connecting-ip"));
+    if (cf) return cf;
+  }
 
   // X-Forwarded-For/X-Real-IP só são confiáveis atrás de um proxy conhecido.
   // Em produção sem Cloudflare, habilite TRUST_PROXY=1 apenas se o proxy
@@ -20,6 +38,14 @@ export function clientIp(request: Request): string {
     if (forwarded) return forwarded;
   }
   return "unknown";
+}
+
+/** Chave de rate limit sem gravar e-mail/IP em claro no banco. */
+export function hashedRateKey(prefix: string, value: string) {
+  return `${prefix}:${createHash("sha256")
+    .update(value.trim().toLowerCase())
+    .digest("hex")
+    .slice(0, 32)}`;
 }
 
 interface FallbackEntry {

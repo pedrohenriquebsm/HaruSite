@@ -1,4 +1,10 @@
 import { NextResponse, type NextRequest } from "next/server";
+import {
+  ANALYTICS_COOKIE,
+  ANALYTICS_COOKIE_MAX_AGE,
+  analyticsSessionIdFromValue,
+  createAnalyticsToken,
+} from "@/app/_lib/analyticsSession";
 import { isAdminHost, normalizeHost } from "@/app/_lib/hosts";
 import { adminUrl } from "@/app/_lib/site";
 
@@ -90,6 +96,15 @@ export function proxy(request: NextRequest) {
 
   const response = NextResponse.next({ request: { headers: requestHeaders } });
   response.headers.set("Content-Security-Policy", csp);
+  if (!analyticsSessionIdFromValue(request.cookies.get(ANALYTICS_COOKIE)?.value)) {
+    response.cookies.set(ANALYTICS_COOKIE, createAnalyticsToken(), {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: process.env.NODE_ENV === "production",
+      path: "/",
+      maxAge: ANALYTICS_COOKIE_MAX_AGE,
+    });
+  }
   return response;
 }
 

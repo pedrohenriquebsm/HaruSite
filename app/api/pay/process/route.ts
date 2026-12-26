@@ -16,6 +16,7 @@ import {
 } from "@/app/_lib/pay";
 import { errorBody, HttpError } from "@/app/_lib/http";
 import { isPaidStatus } from "@/app/_lib/orderReconcile";
+import { analyticsSessionId } from "@/app/_lib/analyticsSession";
 import { currentCustomerSession } from "@/app/_lib/customerSession";
 import {
   createOrder,
@@ -179,7 +180,7 @@ export async function POST(request: Request) {
       data.formData && typeof data.formData === "object"
         ? (data.formData as Record<string, unknown>)
         : {};
-    const sessionKey = String(data.sessionId || "").slice(0, 80);
+    const sessionKey = analyticsSessionId(request);
     const shippingName = rate.company ? `${rate.company} ${rate.name}` : rate.name;
     const body = paymentBody(form, order, customer.email, address, reference, notice, {
       customer_id: customer.id,

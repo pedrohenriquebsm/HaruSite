@@ -84,9 +84,17 @@ A senha é `ADMIN_PASSWORD` no `.env`. Sem `ADMIN_PASSWORD` e
 
 Requisições mutáveis exigem a mesma origem (ou `ALLOWED_ORIGINS`, lista separada
 por vírgula, além do apex/`www` de `SITE_URL` e de `ADMIN_URL`). O limite de
-taxa usa `cf-connecting-ip`; fora da Cloudflare, defina `TRUST_PROXY=1` apenas
-se um proxy confiável sobrescrever `x-real-ip`/`x-forwarded-for`. Em falha do
-banco, o limitador aplica uma janela local por isolate em vez de liberar tudo.
+taxa só confia em `cf-connecting-ip` dentro do Worker da Cloudflare (ou com
+`TRUST_CF_CONNECTING_IP=1` atrás de uma borda Cloudflare que sobrescreva o
+cabeçalho); fora da Cloudflare, defina `TRUST_PROXY=1` apenas se um proxy
+confiável sobrescrever `x-real-ip`/`x-forwarded-for`. Em falha do banco, o
+limitador aplica uma janela local por isolate em vez de liberar tudo.
+
+As páginas administrativas verificam a sessão individualmente, além do layout.
+Rotacionar `ADMIN_PASSWORD` ou `ADMIN_SESSION_SECRET` revoga as sessões admin
+existentes. O cookie de analítica é emitido e assinado pelo servidor; eventos
+de carrinho/produto são validados contra o catálogo, e contato só é gravado a
+partir de cliente autenticado.
 
 O painel mostra:
 

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useCart, type CartLine } from "../cart/cartContext";
 import type { AccountProfile } from "@/app/_lib/accountTypes";
 import { useI18n, money } from "@/app/_lib/i18n";
-import { sessionId, track } from "@/app/_lib/trackClient";
+import { track } from "@/app/_lib/trackClient";
 import { quoteFrete, type FreteRate } from "@/app/_lib/frete";
 
 const INPUT_CLASS =
@@ -465,8 +465,6 @@ export default function CheckoutPanel({
     setStep("pay");
     track({
       kind: "checkout",
-      email: email.trim().toLowerCase(),
-      whatsapp: whatsapp.replace(/\D/g, ""),
       cart: items.map((line) => ({ id: line.id, slug: line.slug, qty: line.qty })),
     });
   }
@@ -630,7 +628,6 @@ export default function CheckoutPanel({
                     serviceId: shippingId,
                   },
                   formData,
-                  sessionId: sessionId(),
                   idempotencyKey: payKey.current,
                 },
                 60_000,
