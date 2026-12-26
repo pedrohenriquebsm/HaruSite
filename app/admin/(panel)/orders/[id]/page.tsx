@@ -186,7 +186,11 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
               Atualizado em {new Date(shipment.updatedAt).toLocaleString("pt-BR")} · {shipment.environment}
             </p>
             <div className="mt-2">
-              <ShipmentActions reference={shipment.reference} status={shipment.status} />
+              <ShipmentActions
+                reference={shipment.reference}
+                status={shipment.status}
+                hasId={Boolean(shipment.melhorEnvioId)}
+              />
             </div>
           </div>
         ) : (

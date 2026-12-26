@@ -28,12 +28,15 @@ export function passwordMatches(input: string) {
 export async function createAdminSession(): Promise<{ token: string; expiresAt: string }> {
   const token = randomBytes(32).toString("base64url");
   const now = new Date();
+  const nowIso = now.toISOString();
   const expiresAt = new Date(now.getTime() + ADMIN_SESSION_HOURS * 3600_000).toISOString();
-  await db.run("DELETE FROM admin_sessions WHERE expires_at<=?", [now.toISOString()]);
-  await db.run(
-    "INSERT INTO admin_sessions(id,token_hash,expires_at,created_at) VALUES(?,?,?,?)",
-    [randomUUID(), hashToken(token), expiresAt, now.toISOString()],
-  );
+  await db.batch([
+    { sql: "DELETE FROM admin_sessions WHERE expires_at<=?", params: [nowIso] },
+    {
+      sql: "INSERT INTO admin_sessions(id,token_hash,expires_at,created_at) VALUES(?,?,?,?)",
+      params: [randomUUID(), hashToken(token), expiresAt, nowIso],
+    },
+  ]);
   return { token, expiresAt };
 }
 

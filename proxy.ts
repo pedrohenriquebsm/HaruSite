@@ -42,6 +42,22 @@ export function proxy(request: NextRequest) {
 
   const url = request.nextUrl.clone();
   const host = normalizeHost(request.headers.get("host") || request.nextUrl.host);
+
+  // Canoniza o alias www para o domínio público configurado em SITE_URL.
+  if (process.env.NODE_ENV === "production") {
+    try {
+      const site = new URL(process.env.SITE_URL || "https://harunaturais.com.br");
+      const siteHost = normalizeHost(site.host);
+      if (siteHost && !siteHost.startsWith("www.") && host === `www.${siteHost}`) {
+        url.host = site.host;
+        url.protocol = site.protocol;
+        return NextResponse.redirect(url, 308);
+      }
+    } catch {
+      // SITE_URL inválida: segue sem redirecionar
+    }
+  }
+
   const onAdminHost = isAdminHost(host);
   const isAdminPath = url.pathname === "/admin" || url.pathname.startsWith("/admin/");
 
