@@ -38,6 +38,7 @@ export function ReorderButton({
 
 export function AccountLogout() {
   const { t } = useI18n();
+  const { refreshAccount } = useCart();
   const router = useRouter();
   const [busy, setBusy] = useState(false);
 
@@ -52,6 +53,7 @@ export function AccountLogout() {
     } catch {
       /* sessão expira sozinha */
     }
+    await refreshAccount();
     setBusy(false);
     router.refresh();
   }

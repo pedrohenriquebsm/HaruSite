@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useI18n } from "@/app/_lib/i18n";
+import { useCart } from "../cart/cartContext";
 
 const INPUT_CLASS =
   "input input-bordered h-[2.55rem] min-h-[2.55rem] min-w-0 rounded-none border border-olive-deep bg-ivory text-[16px] text-text focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-olive-deep";
@@ -31,6 +32,7 @@ export default function AccountLogin({
   initialEmail?: string;
 }) {
   const { t, lang } = useI18n();
+  const { refreshAccount } = useCart();
   const router = useRouter();
   const [email, setEmail] = useState(initialEmail);
   const [code, setCode] = useState("");
@@ -41,14 +43,14 @@ export default function AccountLogin({
 
   const checkSession = useCallback(async () => {
     try {
-      const response = await fetch("/api/account", { cache: "no-store" });
-      if (!response.ok) return false;
+      const profile = await refreshAccount();
+      if (!profile) return false;
       router.refresh();
       return true;
     } catch {
       return false;
     }
-  }, [router]);
+  }, [refreshAccount, router]);
 
   useEffect(() => {
     if (!sent) return;
@@ -109,6 +111,7 @@ export default function AccountLogin({
         );
         return;
       }
+      await refreshAccount();
       router.push(next);
       router.refresh();
     } catch {
