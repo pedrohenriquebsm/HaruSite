@@ -21,8 +21,8 @@ export interface LegalDoc {
   sections: LegalSection[];
 }
 
-const UPDATED_PT = "Última atualização: 17 de dezembro de 2026 · Versão 1.1";
-const UPDATED_EN = "Last updated: December 17, 2026 · Version 1.1";
+const UPDATED_PT = "Última atualização: 26 de dezembro de 2026 · Versão 1.2";
+const UPDATED_EN = "Last updated: December 26, 2026 · Version 1.2";
 
 export const LEGAL_DOCS: Record<LegalKind, Record<LegalLang, LegalDoc>> = {
   privacy: {
@@ -53,6 +53,8 @@ export const LEGAL_DOCS: Record<LegalKind, Record<LegalLang, LegalDoc>> = {
             "Pedido: produtos, quantidades, valores, frete, cupom, status de pagamento e de envio, referência do pedido e ID de pagamento.",
             "Pagamento: e-mail, nome e, quando você informar no formulário do Mercado Pago, CPF ou CNPJ. A HARU recebe do gateway o status, o ID da transação e os detalhes necessários para conciliar o pedido. Dados completos de cartão e números de conta bancária não são coletados nem armazenados pela HARU; o gateway processa o que for necessário para o meio escolhido.",
             "Navegação: identificador aleatório de sessão, páginas visitadas, produtos vistos, conteúdo do carrinho e, se você preencher o checkout, e-mail e WhatsApp.",
+            "Pós-compra: histórico de eventos do pedido (pagamento, envio, entrega, cancelamento, devolução e reembolso), solicitações de devolução, dados de logística reversa, registros de reembolso, avaliação e comentário opcional, além de preferências e descadastros de e-mail.",
+            "E-mails e carrinho: tipo de mensagem, status de entrega, tentativas, erro do provedor, data/hora e identificadores de deduplicação; o token do link de recuperação de carrinho fica apenas em hash no banco.",
             "Atendimento: conteúdo das mensagens que você envia por e-mail, WhatsApp ou redes sociais, incluindo dados que você decidir informar."
           ],
         },
@@ -73,6 +75,7 @@ export const LEGAL_DOCS: Record<LegalKind, Record<LegalLang, LegalDoc>> = {
             "Manter sua conta sem senha, perfil e carrinho: guardar os dados de contato, endereço e itens para preencher o checkout e recuperar a compra em outro navegador ou dispositivo, enquanto a conta estiver ativa (art. 7º, V e IX).",
             "Exercer direitos em processo judicial, administrativo ou arbitral (art. 7º, VI).",
             "Enviar comunicações de marketing somente quando houver consentimento ou outra base legal aplicável (art. 7º, I). As Cartas usam dupla confirmação: o e-mail só entra na lista depois do clique no link de confirmação e pode ser descadastrado a qualquer momento.",
+            "Enviar comunicações de pós-compra e recuperação de carrinho: avisos transacionais do pedido sempre são enviados; cuidados, pedido de avaliação e lembretes de carrinho podem ser desativados em /preferencias ou pelo link de descadastro de cada mensagem (art. 7º, I e IX).",
           ],
         },
         {
@@ -120,6 +123,8 @@ export const LEGAL_DOCS: Record<LegalKind, Record<LegalLang, LegalDoc>> = {
             "Sessões e eventos de navegação: enquanto forem úteis para entender o uso da loja, prevenir fraudes e corrigir problemas; depois são eliminados ou anonimizados.",
             "Conta, perfil e carrinho: enquanto a conta estiver ativa ou até você pedir a exclusão; sessões expiram em 30 dias.",
             "Lista de cartas: enquanto a inscrição estiver ativa, até você pedir o descadastro ou a exclusão.",
+            "Log de entregas de e-mail e recuperações de carrinho encerradas: até 6 meses para diagnóstico e métricas; avaliações pós-compra acompanham o pedido por até 5 anos; descadastros são mantidos enquanto houver relação com a loja ou por até 5 anos.",
+            "Devoluções, reembolsos e eventos do pedido seguem o prazo dos pedidos e registros fiscais/consumeristas.",
           ],
         },
         {
@@ -188,6 +193,8 @@ export const LEGAL_DOCS: Record<LegalKind, Record<LegalLang, LegalDoc>> = {
             "Order: products, quantities, amounts, shipping, coupon, payment and shipping status, order reference, and payment ID.",
             "Payment: email, name, and, when provided in the Mercado Pago form, CPF or CNPJ. HARU receives the status, transaction ID, and details needed to reconcile the order from the gateway. Full card data and bank account numbers are not collected or stored by HARU; the gateway processes what is needed for the chosen method.",
             "Browsing: a random session identifier, pages visited, products viewed, cart contents, and, if you fill in the checkout, email and WhatsApp.",
+            "Post-purchase: order event history (payment, shipping, delivery, cancellation, return, and refund), return requests, reverse-logistics data, refund records, rating and optional comment, and email preferences and opt-outs.",
+            "Emails and basket: message type, delivery status, attempts, provider error, date/time, and deduplication identifiers; the basket recovery link token is stored only as a hash in the database.",
             "Customer service: the content of messages you send by email, WhatsApp, or social media, including any data you choose to provide."
           ],
         },
@@ -208,6 +215,7 @@ export const LEGAL_DOCS: Record<LegalKind, Record<LegalLang, LegalDoc>> = {
             "Maintaining your passwordless account, profile, and basket: keeping contact details, address, and items to prefill checkout and recover your purchase on another browser or device, while the account is active (Art. 7, V and IX).",
             "Exercising rights in judicial, administrative, or arbitration proceedings (Art. 7, VI).",
             "Sending marketing communications only with consent or another applicable legal basis (Art. 7, I). Letters use double opt-in: the email only joins the list after the confirmation link is clicked and can be unsubscribed at any time.",
+            "Sending post-purchase and basket recovery communications: transactional order notices are always sent; care tips, feedback requests, and basket reminders can be disabled at /preferencias or through the unsubscribe link in each message (Art. 7, I and IX).",
           ],
         },
         {
@@ -251,6 +259,8 @@ export const LEGAL_DOCS: Record<LegalKind, Record<LegalLang, LegalDoc>> = {
             "Sessions and browsing events: while useful to understand store usage, prevent fraud, and fix problems; afterward they are deleted or anonymized.",
             "Account, profile, and basket: while the account is active or until you request deletion; sessions expire after 30 days.",
             "Letters list: while the subscription is active, until you unsubscribe or request deletion.",
+            "Email delivery log and closed basket recoveries: up to 6 months for diagnostics and metrics; post-purchase reviews accompany the order for up to 5 years; opt-outs are kept while there is a relationship with the store or for up to 5 years.",
+            "Returns, refunds, and order events follow the order and tax/consumer record retention periods.",
           ],
         },
         {
@@ -342,7 +352,7 @@ export const LEGAL_DOCS: Record<LegalKind, Record<LegalLang, LegalDoc>> = {
             "Os preços são em reais (BRL) e incluem apenas o produto, salvo indicação expressa. O frete é calculado à parte.",
             "O pagamento é processado pelo Mercado Pago, com os meios disponibilizados no checkout (PIX, cartão, boleto ou transferência, conforme a oferta). A HARU não coleta nem armazena número de conta bancária, o número completo do cartão, o código de segurança ou a validade; esses dados são tratados pelo gateway.",
             "A aprovação depende do Mercado Pago e da emissora do cartão. Pedido recusado não é concluído; pedido pendente pode ser acompanhado pelos canais de atendimento.",
-            "Cupons são pessoais, temporários, não cumulativos, não reembolsáveis e podem ser cancelados em caso de uso indevido. Cupom de teste não vale em compra real.",
+            "Cupons são pessoais, temporários, não cumulativos, não reembolsáveis e podem ser cancelados em caso de uso indevido. Cupom de teste não vale em compra real. Se o pedido for cancelado ou integralmente reembolsado, o uso do cupom é liberado conforme as regras do próprio cupom.",
             "O valor cobrado é o calculado pelo servidor da HARU no momento da compra. Divergências de preço no navegador não prevalecem.",
           ],
         },
@@ -361,6 +371,8 @@ export const LEGAL_DOCS: Record<LegalKind, Record<LegalLang, LegalDoc>> = {
             "Você pode exercer o direito de arrependimento em até 7 dias corridos a partir do recebimento, conforme o art. 49 do CDC, desde que o produto esteja em condições de devolução. Por ser item de higiene, pedimos que a embalagem não tenha sido violada; se tiver sido, avaliaremos o caso sem afastar os direitos legais.",
             "Produto com defeito ou diferente do pedido: entre em contato em até 30 dias do recebimento, com fotos e o número do pedido. A HARU fará a troca, o reparo ou o reembolso conforme a lei.",
             "Para devoluções, siga as instruções do atendimento. O reembolso será feito pelo mesmo meio de pagamento, após a conferência do produto, em prazo compatível com o gateway e a emissora do cartão.",
+            "Pedidos ainda não enviados podem ter o cancelamento solicitado pela página da conta (ou pelo atendimento). A HARU analisa a solicitação, cancela a etiqueta e a nota fiscal quando cabível e processa o estorno integral pelo Mercado Pago. Pedidos entregues podem ter a devolução solicitada pela conta em até 7 dias corridos após a entrega, informando os itens e o motivo; após a aprovação, o produto deve ser enviado com o código de devolução informado. O reembolso é calculado pelo valor efetivamente pago, com desconto proporcional de cupom e frete quando todos os itens são devolvidos, e fica limitado ao total do pedido.",
+            "A confirmação, aprovação, recusa, recebimento e reembolso são comunicados por e-mail transacional e ficam registrados no histórico do pedido.",
             "Desgaste natural, variação de cor do bambu, cerdas que se soltam com o uso e danos por uso inadequado não são defeitos.",
           ],
         },
@@ -463,7 +475,7 @@ export const LEGAL_DOCS: Record<LegalKind, Record<LegalLang, LegalDoc>> = {
             "Prices are in Brazilian reais (BRL) and include only the product, unless expressly stated otherwise. Shipping is calculated separately.",
             "Payment is processed by Mercado Pago using the methods available at checkout (PIX, card, boleto, or bank transfer, as offered). HARU does not collect or store bank account numbers, the full card number, security code, or expiration date; that data is handled by the gateway.",
             "Approval depends on Mercado Pago and the card issuer. A declined order is not completed; a pending order can be followed through the customer service channels.",
-            "Coupons are personal, temporary, non-cumulative, non-refundable, and may be canceled in case of misuse. Test coupons are not valid for real purchases.",
+            "Coupons are personal, temporary, non-cumulative, non-refundable, and may be canceled in case of misuse. Test coupons are not valid for real purchases. If the order is canceled or fully refunded, the coupon use is released according to the coupon’s own rules.",
             "The amount charged is the one calculated by HARU’s server at the time of purchase. Price discrepancies in the browser do not prevail.",
           ],
         },
@@ -482,6 +494,8 @@ export const LEGAL_DOCS: Record<LegalKind, Record<LegalLang, LegalDoc>> = {
             "You may exercise the right of withdrawal within 7 calendar days from receipt, under Art. 49 of the Consumer Defense Code, provided the product is in returnable condition. Because this is a hygiene item, we ask that the packaging not be opened; if it has been opened, we will assess the case without limiting your legal rights.",
             "Defective product or product different from the order: contact us within 30 days of receipt, with photos and the order number. HARU will exchange, repair, or refund according to law.",
             "For returns, follow the customer service instructions. The refund will be made through the same payment method, after inspection of the product, within a period compatible with the gateway and card issuer.",
+            "Orders that have not shipped yet may have cancellation requested through the account page (or customer service). HARU reviews the request, cancels the label and invoice where applicable, and processes the full refund through Mercado Pago. Delivered orders may have a return requested through the account within 7 calendar days of delivery, stating the items and reason; after approval, the product must be sent with the provided return code. The refund is calculated on the amount actually paid, with a proportional coupon discount and shipping when all items are returned, and is capped at the order total.",
+            "Confirmation, approval, rejection, receipt, and refund are communicated by transactional email and recorded in the order history.",
             "Natural wear, bamboo color variation, bristles loosening with use, and damage from improper use are not defects.",
           ],
         },

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { after, NextResponse } from "next/server";
 import {
   addressReady,
@@ -7,10 +8,11 @@ import {
   MP_PAYMENTS,
   mpRequest,
   originOk,
+  parseOrderItems,
   PayError,
   payErrorBody,
   paymentBody,
-  quoteOrder,
+  priceOrder,
   referenceForKey,
   type Address,
 } from "@/app/_lib/pay";
@@ -30,7 +32,17 @@ import {
   quoteSnapshot,
   selectedShipping,
 } from "@/app/_lib/shipping";
+import {
+  freeShippingApplies,
+  getFreeShippingThreshold,
+  normalizeCouponCode,
+  releaseCouponForOrder,
+  reserveCoupon,
+  resolveCoupon,
+  syncCouponForOrder,
+} from "@/app/_lib/coupons";
 import { clientIp, rateLimit, tooManyRequests } from "@/app/_lib/rateLimit";
+import { markRecoveryForOrder } from "@/app/_lib/cartRecovery";
 
 function storedLines(raw: string) {
   try {
@@ -108,13 +120,13 @@ export async function POST(request: Request) {
   const key = idempotencyKey(data.idempotencyKey);
   const reference = referenceForKey(key);
   const notice = state.publicBase ? `${state.publicBase}/api/pay/webhook` : "";
+  let reservedReference = "";
   try {
     const shippingInput =
       data.shipping && typeof data.shipping === "object"
         ? (data.shipping as Record<string, unknown>)
         : {};
     const serviceId = String(shippingInput.serviceId || "");
-    // Sem serviço de envio escolhido o pedido não sai: antes a loja cobrava só os produtos.
     if (!serviceId) throw new PayError("shipping");
 
     const rawAddress =
@@ -127,26 +139,22 @@ export async function POST(request: Request) {
     });
     if (!addressReady(address)) throw new PayError("address");
 
+    const couponCode = normalizeCouponCode(data.coupon);
+    const parsedItems = parseOrderItems(data.items);
+
     // A mesma chave de idempotência devolve o mesmo pedido, mesmo se a resposta
-    // anterior se perdeu no caminho. Confere o conteúdo antes de confiar no replay.
+    // anterior se perdeu no caminho. Não revalida disponibilidade do cupom:
+    // um cupom que expirou depois do primeiro envio ainda deve fazer replay.
     const existing = await findOrderByReference(reference);
     if (existing) {
       if (existing.customerId !== customer.id || existing.live !== state.live) {
         throw new PayError("idempotency", 409);
       }
-      const base = quoteOrder(
-        data.items,
-        String(data.coupon || ""),
-        state.live,
-        existing.shippingCents,
-      );
       if (
         existing.shippingService !== serviceId ||
-        existing.subtotalCents !== Math.round(base.subtotal * 100) ||
-        existing.discountCents !== Math.round(base.discount * 100) ||
-        existing.totalCents !== base.total_cents ||
-        existing.coupon !== (base.coupon?.code || "") ||
-        !sameLines(storedLines(existing.itemsJson), base.lines) ||
+        existing.subtotalCents !== parsedItems.subtotalCents ||
+        existing.coupon !== couponCode ||
+        !sameLines(storedLines(existing.itemsJson), parsedItems.lines) ||
         !sameAddress(existing.addressJson, address, existing.name, existing.whatsapp)
       ) {
         throw new PayError("idempotency", 409);
@@ -163,19 +171,53 @@ export async function POST(request: Request) {
       }
     }
 
-    // O frete é recotado aqui. O preço e o serviço vêm do CEP confirmado no
-    // endereço, nunca de um valor de frete enviado pelo navegador.
-    const base = quoteOrder(data.items, String(data.coupon || ""), state.live);
+    const resolvedCoupon = existing
+      ? null
+      : await resolveCoupon({
+          code: couponCode,
+          subtotalCents: parsedItems.subtotalCents,
+          customerId: customer.id,
+          email: customer.email,
+        });
+
     const rate = await selectedShipping(
       address.cep,
       address.uf,
-      catalogQuoteItems(base.lines),
+      catalogQuoteItems(parsedItems.lines),
       serviceId,
       true,
     );
     const snapshot = quoteSnapshot(rate);
+    const threshold = await getFreeShippingThreshold();
+    const thresholdFree = freeShippingApplies(parsedItems.subtotalCents, threshold);
+    const chargedShippingCents = thresholdFree ? 0 : rate.priceCents;
 
-    const order = quoteOrder(data.items, String(data.coupon || ""), state.live, rate.priceCents);
+    const order = priceOrder(
+      data.items,
+      chargedShippingCents,
+      resolvedCoupon
+        ? {
+            code: resolvedCoupon.code,
+            kind: resolvedCoupon.kind,
+            value: resolvedCoupon.value,
+            discountCents: resolvedCoupon.discountCents,
+          }
+        : null,
+    );
+    const orderId = randomUUID();
+    if (resolvedCoupon) {
+      await reserveCoupon({
+        couponId: resolvedCoupon.id,
+        orderId,
+        orderReference: reference,
+        customerId: customer.id,
+        email: customer.email,
+        code: resolvedCoupon.code,
+        discountCents: Math.round(order.discount * 100),
+      });
+      reservedReference = reference;
+    }
+
     const form =
       data.formData && typeof data.formData === "object"
         ? (data.formData as Record<string, unknown>)
@@ -190,7 +232,16 @@ export async function POST(request: Request) {
       shipping_quote: JSON.stringify(snapshot),
       address_complement: address.complement,
     });
-    const payment = await mpRequest("POST", MP_PAYMENTS, state.token, body, key);
+    let payment: Record<string, unknown>;
+    try {
+      payment = await mpRequest("POST", MP_PAYMENTS, state.token, body, key);
+    } catch (error) {
+      if (reservedReference) {
+        await releaseCouponForOrder(orderId, "checkout_failed", reservedReference).catch(() => undefined);
+      }
+      throw error;
+    }
+    reservedReference = "";
     const paymentId = payment.id != null ? String(payment.id) : "";
     if (!/^\d+$/.test(paymentId)) throw new PayError("gateway", 502);
     const paymentStatus = String(payment.status || "pending");
@@ -222,9 +273,18 @@ export async function POST(request: Request) {
           finalStatus = saved.paymentStatus;
           finalDetail = saved.statusDetail;
           finalLive = saved.live;
+          await syncCouponForOrder(saved).catch(() => undefined);
+          if (saved.paymentStatus !== "rejected" && saved.paymentStatus !== "cancelled") {
+            await markRecoveryForOrder({
+              customerId: saved.customerId,
+              email: saved.email,
+              orderId: saved.id,
+            }).catch(() => undefined);
+          }
         }
       } else {
         await createOrder({
+          id: orderId,
           reference,
           paymentId,
           email: customer.email,
@@ -232,7 +292,7 @@ export async function POST(request: Request) {
           name: address.name,
           address,
           items: order.lines,
-          subtotalCents: Math.round(order.subtotal * 100),
+          subtotalCents: parsedItems.subtotalCents,
           discountCents: Math.round(order.discount * 100),
           shippingCents: order.shipping_cents,
           shippingService: rate.serviceId,
@@ -246,6 +306,17 @@ export async function POST(request: Request) {
           coupon: order.coupon?.code || "",
           customerId: customer.id,
         });
+        const created = await findOrderByReference(reference);
+        if (created) {
+          await syncCouponForOrder(created).catch(() => undefined);
+          if (created.paymentStatus !== "rejected" && created.paymentStatus !== "cancelled") {
+            await markRecoveryForOrder({
+              customerId: created.customerId,
+              email: created.email,
+              orderId: created.id,
+            }).catch(() => undefined);
+          }
+        }
       }
     } catch (error) {
       if (error instanceof PayError) throw error;
@@ -256,6 +327,7 @@ export async function POST(request: Request) {
         finalStatus = saved.paymentStatus;
         finalDetail = saved.statusDetail;
         finalLive = saved.live;
+        await syncCouponForOrder(saved).catch(() => undefined);
       } else {
         console.error(
           "pay/process: falha ao gravar pedido",
@@ -264,15 +336,14 @@ export async function POST(request: Request) {
         );
       }
     }
-    // E-mail é best-effort: não atrasa nem derruba a resposta do checkout.
     after(async () => {
       try {
-        const order = await findOrderByReference(reference);
-        if (!order) return;
-        if (isPaidStatus(order.paymentStatus)) {
-          await sendOrderEmail("paid", order);
-        } else if (order.paymentStatus === "pending" || order.paymentStatus === "in_process") {
-          await sendOrderEmail("received", order);
+        const savedOrder = await findOrderByReference(reference);
+        if (!savedOrder) return;
+        if (isPaidStatus(savedOrder.paymentStatus)) {
+          await sendOrderEmail("paid", savedOrder);
+        } else if (savedOrder.paymentStatus === "pending" || savedOrder.paymentStatus === "in_process") {
+          await sendOrderEmail("received", savedOrder);
         }
       } catch (error) {
         console.error("Falha ao enviar e-mail do pedido:", error);
@@ -287,7 +358,9 @@ export async function POST(request: Request) {
       live: finalLive,
     });
   } catch (err) {
-    // Só o código e o detalhe público do erro: nada do cartão nem do comprador.
+    if (reservedReference) {
+      await releaseCouponForOrder("", "checkout_failed", reservedReference).catch(() => undefined);
+    }
     if (err instanceof PayError) {
       console.warn("pay/process recusado:", err.code, err.detail);
       return NextResponse.json(payErrorBody(err), {

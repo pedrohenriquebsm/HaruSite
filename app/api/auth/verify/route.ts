@@ -7,6 +7,7 @@ import {
 import { setCustomerCookie } from "@/app/_lib/customerSession";
 import { siteUrl } from "@/app/_lib/email";
 import { originOk } from "@/app/_lib/pay";
+import { safeNextPath } from "@/app/_lib/site";
 
 const COPY: Record<
   AccountLang,
@@ -73,7 +74,7 @@ function shell(lang: AccountLang, title: string, content: string): string {
 </html>`;
 }
 
-function confirmPage(lang: AccountLang, token: string): string {
+function confirmPage(lang: AccountLang, token: string, next = ""): string {
   const copy = COPY[lang];
   return shell(
     lang,
@@ -82,6 +83,7 @@ function confirmPage(lang: AccountLang, token: string): string {
       <p style="margin:0 0 24px 0;font-size:15px;line-height:1.6;color:#2c3328;">${copy.text}</p>
       <form method="post" action="/api/auth/verify" style="margin:0;">
         <input type="hidden" name="token" value="${escAttr(token)}" />
+        <input type="hidden" name="next" value="${escAttr(next)}" />
         <button type="submit" style="display:inline-block;width:100%;background:#2f3b28;color:#ffffff;border:0;border-radius:4px;font-size:13px;letter-spacing:2px;text-transform:uppercase;padding:14px 24px;cursor:pointer;">${copy.button}</button>
       </form>
       <p style="margin:20px 0 0 0;font-size:12px;line-height:1.6;color:#6b7264;">${copy.note}</p>`,
@@ -112,25 +114,37 @@ function htmlPage(status: number, lang: AccountLang, html: string) {
   });
 }
 
-async function tokenFrom(request: Request): Promise<string> {
+async function fieldsFrom(request: Request): Promise<{ token: string; next: string }> {
   const type = request.headers.get("content-type") || "";
+  const url = new URL(request.url);
+  const queryNext = safeNextPath(url.searchParams.get("next"));
   if (type.includes("application/json")) {
-    const data = (await request.json().catch(() => null)) as { token?: unknown } | null;
-    return String(data?.token || "");
+    const data = (await request.json().catch(() => null)) as {
+      token?: unknown;
+      next?: unknown;
+    } | null;
+    return {
+      token: String(data?.token || ""),
+      next: safeNextPath(data?.next) || queryNext,
+    };
   }
   const form = await request.formData().catch(() => null);
-  return String(form?.get("token") || "");
+  return {
+    token: String(form?.get("token") || ""),
+    next: safeNextPath(form?.get("next")) || queryNext,
+  };
 }
 
 export async function GET(request: Request) {
   const url = new URL(request.url);
   const token = url.searchParams.get("token") || "";
+  const next = safeNextPath(url.searchParams.get("next"));
   const paramLang: AccountLang = url.searchParams.get("lang") === "en" ? "en" : "pt";
   try {
     const preview = await previewLoginToken(token);
     const lang = preview.valid ? preview.lang : paramLang;
     if (!preview.valid) return htmlPage(400, lang, failPage(lang));
-    return htmlPage(200, lang, confirmPage(lang, token));
+    return htmlPage(200, lang, confirmPage(lang, token, next));
   } catch (error) {
     console.error("Falha ao validar link de acesso:", error);
     return htmlPage(500, paramLang, failPage(paramLang));
@@ -141,14 +155,15 @@ export async function POST(request: Request) {
   if (!originOk(request)) {
     return htmlPage(403, "pt", failPage("pt"));
   }
-  const token = await tokenFrom(request);
+  const { token, next } = await fieldsFrom(request);
   const preview = await previewLoginToken(token).catch(() => ({ valid: false, lang: "pt" as const }));
   try {
     const result = await consumeLoginToken(token);
     if (!result) {
       return htmlPage(400, preview.lang, failPage(preview.lang));
     }
-    const response = NextResponse.redirect(new URL("/?acesso=1", siteUrl()), 303);
+    const destination = next ? next : "/?acesso=1";
+    const response = NextResponse.redirect(new URL(destination, siteUrl()), 303);
     setCustomerCookie(response, result.sessionToken);
     return response;
   } catch (error) {

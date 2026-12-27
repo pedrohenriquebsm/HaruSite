@@ -1,6 +1,6 @@
 {
 	"$schema": "node_modules/wrangler/config-schema.json",
-	"main": ".open-next/worker.js",
+	"main": "cloudflare-worker.mjs",
 	"name": "haru",
 	"workers_dev": false,
 	"preview_urls": false,
@@ -18,6 +18,19 @@
     "RESEND_TEMPLATE_PAGAMENTO_APROVADO": "39b19b04-2741-4212-897e-4fa7dfcf32b0",
     "RESEND_TEMPLATE_PEDIDO_ENVIADO": "a1fac3d1-98c1-4e2e-805f-db99acf08a43",
     "RESEND_TEMPLATE_PEDIDO_RECEBIDO": "b925c3b6-70fc-423b-ba1b-252ca43d9e57",
+    // Preencha com os IDs publicados no Resend antes de ativar cada e-mail.
+    "RESEND_TEMPLATE_PEDIDO_ENTREGUE": "036b51fd-140f-4f9f-99eb-e7c0934976af",
+    "RESEND_TEMPLATE_PEDIDO_CANCELADO": "d4e4797f-b619-4991-8f4e-d5e3b2f656e7",
+    "RESEND_TEMPLATE_PEDIDO_REEMBOLSADO": "f381ded8-6389-4cd9-a028-e4b2dafff761",
+    "RESEND_TEMPLATE_DEVOLUCAO_SOLICITADA": "74f1328a-2b2d-46e7-9f0d-071b7b92a2e9",
+    "RESEND_TEMPLATE_DEVOLUCAO_APROVADA": "355a418d-6cdd-4b8c-aea9-0b4e59d9ccc7",
+    "RESEND_TEMPLATE_DEVOLUCAO_RECEBIDA": "3aa3fefd-dcf6-472d-b474-f995cf455343",
+    "RESEND_TEMPLATE_DEVOLUCAO_REEMBOLSADA": "3fd6e281-891e-4391-9c66-84433422f738",
+    "RESEND_TEMPLATE_DEVOLUCAO_RECUSADA": "dd64def1-b13e-4660-a096-1e12878d53c2",
+    "RESEND_TEMPLATE_CUIDADOS": "621a2698-f87e-4af2-87af-af36625e2943",
+    "RESEND_TEMPLATE_AVALIACAO": "c3cc9143-f7f9-4bce-bc34-9595dd8acffc",
+    "RESEND_TEMPLATE_CARRINHO_1": "7140316e-7e99-46bc-96d8-e32b5d298c01",
+    "RESEND_TEMPLATE_CARRINHO_2": "dd3ca7a3-2f06-403a-a6b1-48e17b2edb62",
     "SITE_URL": "https://harunaturais.com.br",
     "ADMIN_URL": "https://admin.harunaturais.com.br"
   },
@@ -44,5 +57,10 @@
 	],
 	"observability": {
 		"enabled": true
+	},
+	// A cada 15 minutos o wrapper cloudflare-worker.mjs chama POST /api/cron
+	// (e-mails de cuidados/avaliação, lembretes de carrinho e entregas vencidas).
+	"triggers": {
+		"crons": ["*/15 * * * *"]
 	}
 }

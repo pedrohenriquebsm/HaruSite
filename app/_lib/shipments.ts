@@ -8,6 +8,8 @@ import {
   type QuoteItem,
 } from "./shipping";
 import { findOrderByReference } from "./store";
+import { recordOrderEvent } from "./orderEvents";
+import { sendOrderEmail } from "./email";
 
 export interface Recipient {
   name: string;
@@ -450,10 +452,23 @@ export async function cancelShipment(
     throw new HttpError(409, "cancel", "A transportadora não permitiu o cancelamento");
   }
   if (await setStatus(reference, "cancelled")) {
-    await db.run(
+    const at = new Date().toISOString();
+    const { changes } = await db.run(
       "UPDATE orders SET shipping_status='cancelled',updated_at=? WHERE reference=? AND shipping_status NOT IN ('delivered','cancelled')",
-      [new Date().toISOString(), reference],
+      [at, reference],
     );
+    if (changes > 0) {
+      const order = await findOrderByReference(reference);
+      if (order) {
+        await recordOrderEvent({
+          orderId: order.id,
+          type: "shipping_status",
+          actor: "admin",
+          message: "cancelled",
+          metadata: { shippingStatus: "cancelled" },
+        });
+      }
+    }
   }
   return findShipment(reference);
 }
@@ -505,22 +520,48 @@ export async function applyShipment(id: string, data?: RemoteStatus, confirmed =
     [status, data.tracking ?? null, at, id, environment(), status, rankForSql],
   );
   if (!changes) return;
+  let nextShipping = "";
   if (status === "posted") {
-    await db.run(
+    const { changes } = await db.run(
       `UPDATE orders SET shipping_status='shipped',updated_at=?,shipped_at=COALESCE(shipped_at,?)
        WHERE reference=? AND shipping_status IN ('pending','preparing')`,
       [at, at, row.reference],
     );
+    if (changes > 0) nextShipping = "shipped";
   } else if (status === "delivered") {
-    await db.run(
+    const { changes } = await db.run(
       `UPDATE orders SET shipping_status='delivered',updated_at=?,delivered_at=COALESCE(delivered_at,?)
        WHERE reference=? AND shipping_status NOT IN ('cancelled','delivered')`,
       [at, at, row.reference],
     );
+    if (changes > 0) nextShipping = "delivered";
   } else if (status === "canceled" || status === "cancelled") {
-    await db.run(
+    const { changes } = await db.run(
       "UPDATE orders SET shipping_status='cancelled',updated_at=? WHERE reference=? AND shipping_status NOT IN ('delivered','cancelled')",
       [at, row.reference],
     );
+    if (changes > 0) nextShipping = "cancelled";
+  }
+  if (nextShipping) {
+    const order = await findOrderByReference(row.reference);
+    if (order) {
+      await recordOrderEvent({
+        orderId: order.id,
+        type: "shipping_status",
+        actor: "system",
+        message: nextShipping,
+        metadata: { shippingStatus: nextShipping, source: "melhor_envio" },
+      });
+      if (nextShipping === "shipped") {
+        const shipment = await findShipment(row.reference).catch(() => null);
+        await sendOrderEmail("shipped", order, {
+          tracking: shipment?.tracking || data.tracking || null,
+        }).catch((error) => console.error("Falha ao enviar e-mail de envio:", error));
+      } else if (nextShipping === "delivered") {
+        await sendOrderEmail("delivered", order).catch((error) =>
+          console.error("Falha ao enviar e-mail de entrega:", error),
+        );
+      }
+    }
   }
 }

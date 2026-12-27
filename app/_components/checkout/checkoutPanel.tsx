@@ -134,6 +134,14 @@ function paymentErrorKey(error: unknown) {
       return "check.addrErr";
     case "coupon":
       return "check.couponErr";
+    case "coupon_expired":
+      return "check.couponExpired";
+    case "coupon_min":
+      return "check.couponMin";
+    case "coupon_limit":
+      return "check.couponLimit";
+    case "coupon_first":
+      return "check.couponFirst";
     case "missing_credentials":
       return "check.payNoKey";
     default:
@@ -492,12 +500,18 @@ export default function CheckoutPanel({
       });
       if (!quote.ok) {
         setApplied("");
-        fail(t("check.couponErr"));
+        fail(t(paymentErrorKey(quote.error)));
         return;
       }
       setApplied(String(quote.code || ""));
       applySummary(quote);
-      setNote(quote.code ? t("check.couponOk") : "");
+      setNote(
+        quote.freeShipping && !quote.code
+          ? t("check.freeShipOn")
+          : quote.code
+            ? t("check.couponOk")
+            : "",
+      );
     } catch {
       fail(t("check.payOff"));
     } finally {

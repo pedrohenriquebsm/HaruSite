@@ -6,8 +6,11 @@ import { usePathname } from "next/navigation";
 const LINKS = [
   { href: "/", label: "Resumo" },
   { href: "/orders", label: "Pedidos" },
+  { href: "/returns", label: "Devoluções" },
+  { href: "/coupons", label: "Cupons" },
   { href: "/customers", label: "Clientes" },
   { href: "/newsletter", label: "Newsletter" },
+  { href: "/emails", label: "E-mails" },
   { href: "/analytics", label: "Cestas e visitas" },
 ];
 

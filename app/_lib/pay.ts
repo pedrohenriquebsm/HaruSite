@@ -42,6 +42,14 @@ export interface QuotedLine {
   unit_price: number;
 }
 
+export interface PriceCoupon {
+  code: string;
+  kind: "percent" | "fixed" | "free_shipping";
+  value: number;
+  /** Desconto sobre o subtotal dos produtos (ignorado para frete grátis). */
+  discountCents: number;
+}
+
 export interface Quote {
   lines: QuotedLine[];
   subtotal: number;
@@ -53,7 +61,7 @@ export interface Quote {
   coupon: {
     ok: true;
     code: string;
-    type: "percent";
+    type: "percent" | "fixed" | "free_shipping";
     value: number;
     amount: number;
   } | null;
@@ -135,14 +143,14 @@ export function credentialState() {
   return { ok: false, error: "confirm_live", live: false, token: "", publicKey, publicBase: "" };
 }
 
-export function quoteOrder(
-  items: unknown,
-  couponCode: string,
-  live = false,
-  shippingCents = 0,
-): Quote {
+export interface ParsedOrderItems {
+  lines: QuotedLine[];
+  subtotalCents: number;
+}
+
+/** Valida itens do catálogo e soma o subtotal em centavos, sem cupom nem frete. */
+export function parseOrderItems(items: unknown): ParsedOrderItems {
   if (!Array.isArray(items) || items.length === 0) throw new PayError("empty");
-  if (!Number.isInteger(shippingCents) || shippingCents < 0) throw new PayError("shipping");
   const qtyById: Record<string, number> = {};
   for (const raw of items) {
     if (!raw || typeof raw !== "object") throw new PayError("unknown");
@@ -152,11 +160,11 @@ export function quoteOrder(
     if (!Number.isInteger(qty) || qty < 1 || qty > 9) throw new PayError("qty");
     qtyById[pid] = Math.min(9, (qtyById[pid] || 0) + qty);
   }
-  let sub = 0;
+  let subtotalCents = 0;
   const lines: QuotedLine[] = [];
   for (const [pid, qty] of Object.entries(qtyById)) {
     const item = CATALOG[pid];
-    sub += item.cents * qty;
+    subtotalCents += item.cents * qty;
     lines.push({
       id: pid,
       title: item.title,
@@ -164,26 +172,43 @@ export function quoteOrder(
       unit_price: centsAmount(item.cents),
     });
   }
-  const code = String(couponCode || "").replace(/\s+/g, "").toUpperCase();
+  return { lines, subtotalCents };
+}
+
+export function priceOrder(
+  items: unknown,
+  shippingCents: number,
+  coupon: PriceCoupon | null = null,
+): Quote {
+  if (!Number.isInteger(shippingCents) || shippingCents < 0) throw new PayError("shipping");
+  const { lines, subtotalCents } = parseOrderItems(items);
   let discount = 0;
-  let coupon: Quote["coupon"] = null;
-  if (code) {
-    if (live || code !== "HARU10") throw new PayError("coupon");
-    discount = Math.floor((sub * 10) / 100);
-    coupon = { ok: true, code, type: "percent", value: 10, amount: centsAmount(discount) };
+  if (coupon) {
+    discount =
+      coupon.kind === "free_shipping"
+        ? shippingCents
+        : Math.max(0, Math.min(subtotalCents, Math.floor(coupon.discountCents)));
   }
-  const total = sub - discount + shippingCents;
+  const total = subtotalCents - discount + shippingCents;
   if (total < 100) throw new PayError("min");
   const description = lines.map((line) => `${line.title} x${line.quantity}`).join(", ");
   return {
     lines,
-    subtotal: centsAmount(sub),
+    subtotal: centsAmount(subtotalCents),
     discount: centsAmount(discount),
     shipping: centsAmount(shippingCents),
     shipping_cents: shippingCents,
     total: centsAmount(total),
     total_cents: total,
-    coupon,
+    coupon: coupon
+      ? {
+          ok: true,
+          code: coupon.code,
+          type: coupon.kind,
+          value: coupon.value,
+          amount: centsAmount(discount),
+        }
+      : null,
     description: (`HARU — ${description}`).slice(0, 180),
   };
 }

@@ -7,6 +7,7 @@ import {
   validEmail,
 } from "@/app/_lib/customers";
 import { sendAccessLink, siteUrl } from "@/app/_lib/email";
+import { safeNextPath } from "@/app/_lib/site";
 import { originOk } from "@/app/_lib/pay";
 import { clientIp, hashedRateKey, rateLimit, tooManyRequests } from "@/app/_lib/rateLimit";
 
@@ -20,13 +21,15 @@ export async function POST(request: Request) {
     email?: unknown;
     whatsapp?: unknown;
     lang?: unknown;
+    next?: unknown;
   } | null;
   const email = normalizeEmail(data?.email);
   const whatsapp = normalizeWhatsapp(data?.whatsapp);
+  const next = safeNextPath(data?.next);
   if (!validEmail(email)) {
     return NextResponse.json({ ok: false, error: "email" }, { status: 400 });
   }
-  if (whatsapp.length < 10) {
+  if (whatsapp && whatsapp.length < 10) {
     return NextResponse.json({ ok: false, error: "whatsapp" }, { status: 400 });
   }
   const globalLimited = await rateLimit("request-link:global", 600, 15 * 60_000);
@@ -48,7 +51,9 @@ export async function POST(request: Request) {
     const started = await startLoginToken({ email, whatsapp, lang });
     if (started.send && started.token) {
       // O link sai depois da resposta: o checkout não espera o Resend.
-      const verifyUrl = `${siteUrl()}/api/auth/verify?token=${encodeURIComponent(started.token)}&lang=${started.lang}`;
+      const verifyUrl = `${siteUrl()}/api/auth/verify?token=${encodeURIComponent(started.token)}&lang=${started.lang}${
+        next ? `&next=${encodeURIComponent(next)}` : ""
+      }`;
       after(() =>
         sendAccessLink({ email, url: verifyUrl, token: started.token, code: started.code }),
       );

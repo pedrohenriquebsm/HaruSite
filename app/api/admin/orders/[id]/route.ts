@@ -52,12 +52,16 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
   } catch {
     return NextResponse.json({ ok: false }, { status: 500 });
   }
-  if (shippingStatus === "shipped" && order.live) {
-    // E-mail de envio é best-effort: o status já está gravado.
+  if ((shippingStatus === "shipped" || shippingStatus === "delivered") && order.live) {
+    // E-mails de envio/entrega são best-effort: o status já está gravado.
     after(async () => {
       try {
         const current = await findOrderById(id);
         if (!current) return;
+        if (shippingStatus === "delivered") {
+          await sendOrderEmail("delivered", current);
+          return;
+        }
         let tracking: string | null = null;
         try {
           tracking = (await findShipment(current.reference)).tracking;
@@ -66,7 +70,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
         }
         await sendOrderEmail("shipped", current, { tracking });
       } catch (error) {
-        console.error("Falha ao enviar e-mail de pedido enviado:", error);
+        console.error("Falha ao enviar e-mail de pedido:", error);
       }
     });
   }

@@ -15,6 +15,7 @@ const LINKS = [
   ["/microplastic", "nav.matter"],
   ["/use-notes", "nav.use"],
   ["/#contato", "nav.contact"],
+  ["/conta", "nav.account"],
 ] as const;
 
 export default function HeaderNavButtons({

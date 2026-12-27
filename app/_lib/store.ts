@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { db, type SqlParam } from "./db";
+import { recordOrderEvent } from "./orderEvents";
 
 export interface OrderRecord {
   id: string;
@@ -29,9 +30,12 @@ export interface OrderRecord {
   paidAt: string;
   shippedAt: string;
   deliveredAt: string;
+  refundedCents: number;
+  cancelledAt: string;
 }
 
 export interface NewOrder {
+  id?: string;
   reference: string;
   paymentId?: string;
   email?: string;
@@ -82,12 +86,14 @@ interface OrderRow {
   paid_at: string | null;
   shipped_at: string | null;
   delivered_at: string | null;
+  refunded_cents: number;
+  cancelled_at: string | null;
 }
 
 const ORDER_COLUMNS = `id,reference,payment_id,email,whatsapp,name,address_json,items_json,
  subtotal_cents,discount_cents,shipping_cents,shipping_service,shipping_name,shipping_quote_json,total_cents,
  payment_status,status_detail,shipping_status,live,session_id,coupon,customer_id,created_at,updated_at,
- paid_at,shipped_at,delivered_at`;
+ paid_at,shipped_at,delivered_at,refunded_cents,cancelled_at`;
 
 const ORDER_INSERT_SQL = `INSERT INTO orders (${ORDER_COLUMNS}) VALUES (${ORDER_COLUMNS.split(",")
   .map(() => "?")
@@ -122,6 +128,8 @@ function mapOrder(row: OrderRow): OrderRecord {
     paidAt: row.paid_at ?? "",
     shippedAt: row.shipped_at ?? "",
     deliveredAt: row.delivered_at ?? "",
+    refundedCents: row.refunded_cents ?? 0,
+    cancelledAt: row.cancelled_at ?? "",
   };
 }
 
@@ -137,7 +145,7 @@ function addressSnapshot(value: unknown): unknown {
 }
 
 export async function createOrder(input: NewOrder): Promise<OrderRecord> {
-  const id = randomUUID();
+  const id = input.id || randomUUID();
   const at = now();
   const paymentStatus = input.paymentStatus || "pending";
   const statusDetail = input.statusDetail || "";
@@ -182,7 +190,16 @@ export async function createOrder(input: NewOrder): Promise<OrderRecord> {
     paidAt,
     null,
     null,
+    0,
+    null,
   ]);
+  await recordOrderEvent({
+    orderId: id,
+    type: "created",
+    actor: "system",
+    message: "Pedido criado",
+    metadata: { paymentStatus, totalCents: input.totalCents },
+  });
   return {
     id,
     reference: input.reference,
@@ -211,6 +228,8 @@ export async function createOrder(input: NewOrder): Promise<OrderRecord> {
     paidAt: paidAt || "",
     shippedAt: "",
     deliveredAt: "",
+    refundedCents: 0,
+    cancelledAt: "",
   };
 }
 
@@ -279,8 +298,9 @@ export async function updateOrderPayment(
     "status_detail=?",
     "updated_at=?",
     "paid_at=CASE WHEN ? IN ('approved','authorized') THEN COALESCE(paid_at, ?) ELSE paid_at END",
+    "cancelled_at=CASE WHEN ?='cancelled' THEN COALESCE(cancelled_at, ?) ELSE cancelled_at END",
   ];
-  const setParams: SqlParam[] = [paymentStatus, statusDetail, at, paymentStatus, at];
+  const setParams: SqlParam[] = [paymentStatus, statusDetail, at, paymentStatus, at, paymentStatus, at];
   if (attachPaymentId) {
     sets.push("payment_id=CASE WHEN payment_id IS NULL OR payment_id='' THEN ? ELSE payment_id END");
     setParams.push(attachPaymentId);
@@ -289,6 +309,24 @@ export async function updateOrderPayment(
     `UPDATE orders SET ${sets.join(",")} WHERE ${where.join(" AND ")}`,
     [...setParams, ...whereParams],
   );
+  if (changes > 0) {
+    const updated = match.id
+      ? await findOrderById(match.id)
+      : match.reference
+        ? await findOrderByReference(match.reference)
+        : match.paymentId
+          ? await findOrderByPaymentId(match.paymentId)
+          : undefined;
+    if (updated) {
+      await recordOrderEvent({
+        orderId: updated.id,
+        type: "payment_status",
+        actor: "system",
+        message: `${paymentStatus}${statusDetail ? ` (${statusDetail})` : ""}`,
+        metadata: { paymentStatus, statusDetail },
+      });
+    }
+  }
   return changes;
 }
 
@@ -301,6 +339,15 @@ export async function updateShippingStatus(id: string, shippingStatus: string): 
      WHERE id=?`,
     [shippingStatus, at, shippingStatus, at, shippingStatus, at, id],
   );
+  if (changes > 0) {
+    await recordOrderEvent({
+      orderId: id,
+      type: "shipping_status",
+      actor: "admin",
+      message: shippingStatus,
+      metadata: { shippingStatus },
+    });
+  }
   return changes > 0;
 }
 
@@ -656,6 +703,57 @@ export async function listOrdersByCustomer(customerId: string, limit = 100): Pro
     [customerId, Math.max(1, Math.min(1000, Math.floor(limit)))],
   );
   return rows.map(mapOrder);
+}
+
+/** Pedidos do próprio cliente; pedidos antigos sem customer_id usam o e-mail verificado. */
+export async function listOrdersForCustomerPage(filters: {
+  customerId: string;
+  email: string;
+  page?: number;
+  pageSize?: number;
+}) {
+  const pageSize = Math.max(1, Math.min(50, Math.floor(filters.pageSize || 10)));
+  const email = String(filters.email || "").trim().toLowerCase();
+  const where =
+    "WHERE (customer_id=? OR (customer_id IS NULL AND lower(email)=?))";
+  const params: SqlParam[] = [filters.customerId, email];
+  const countRow = await db.first<{ total: number }>(
+    `SELECT COUNT(*) AS total FROM orders ${where}`,
+    params,
+  );
+  const total = Number(countRow?.total ?? 0);
+  const pages = Math.max(1, Math.ceil(total / pageSize));
+  const page = Math.max(1, Math.min(pages, Math.floor(filters.page || 1)));
+  const rows = await db.all<OrderRow>(
+    `SELECT ${ORDER_COLUMNS} FROM orders ${where} ORDER BY created_at DESC LIMIT ? OFFSET ?`,
+    [...params, pageSize, (page - 1) * pageSize],
+  );
+  return { orders: rows.map(mapOrder), total, page, pages, pageSize };
+}
+
+export async function findOrderForCustomer(
+  reference: string,
+  customerId: string,
+  email: string,
+): Promise<OrderRecord | undefined> {
+  const row = await db.first<OrderRow>(
+    `SELECT ${ORDER_COLUMNS} FROM orders
+     WHERE reference=? AND (customer_id=? OR (customer_id IS NULL AND lower(email)=?))`,
+    [reference, customerId, String(email || "").trim().toLowerCase()],
+  );
+  return row ? mapOrder(row) : undefined;
+}
+
+/** Dados públicos do envio para o cliente: nunca expõe custo, id ou ambiente. */
+export async function findPublicShipment(reference: string): Promise<{
+  status: string;
+  tracking: string;
+} | null> {
+  const row = await db.first<{ status: string; tracking: string | null }>(
+    "SELECT status,tracking FROM shipments WHERE reference=? ORDER BY updated_at DESC LIMIT 1",
+    [reference],
+  );
+  return row ? { status: row.status, tracking: row.tracking || "" } : null;
 }
 
 export interface AdminNewsletterSignup {

@@ -1,6 +1,18 @@
 import { NextResponse } from "next/server";
-import { credentialState, originOk, PayError, payErrorBody, quoteOrder } from "@/app/_lib/pay";
+import {
+  originOk,
+  parseOrderItems,
+  PayError,
+  payErrorBody,
+  priceOrder,
+} from "@/app/_lib/pay";
 import { errorBody, HttpError } from "@/app/_lib/http";
+import {
+  freeShippingApplies,
+  getFreeShippingThreshold,
+  resolveCoupon,
+} from "@/app/_lib/coupons";
+import { currentCustomerSession } from "@/app/_lib/customerSession";
 import {
   catalogQuoteItems,
   normalizeCep,
@@ -26,8 +38,16 @@ export async function POST(request: Request) {
     | null;
   if (!data) return NextResponse.json({ ok: false, error: "payer" }, { status: 400 });
   try {
-    const state = credentialState();
-    const base = quoteOrder(data.items, String(data.coupon || ""), Boolean(state.live));
+    const items = parseOrderItems(data.items);
+    const session = await currentCustomerSession().catch(() => null);
+    const coupon = await resolveCoupon({
+      code: String(data.coupon || ""),
+      subtotalCents: items.subtotalCents,
+      customerId: session?.customer.id,
+      email: session?.customer.email,
+    });
+    const threshold = await getFreeShippingThreshold();
+    const thresholdFree = freeShippingApplies(items.subtotalCents, threshold);
     let rate: ShippingRate | null = null;
     if (data.shipping && typeof data.shipping === "object") {
       const cep = normalizeCep(data.shipping.cep);
@@ -35,22 +55,36 @@ export async function POST(request: Request) {
       rate = await selectedShipping(
         cep,
         uf,
-        catalogQuoteItems(base.lines),
+        catalogQuoteItems(items.lines),
         String(data.shipping.serviceId || ""),
       );
     }
-    const order = rate
-      ? quoteOrder(data.items, String(data.coupon || ""), Boolean(state.live), rate.priceCents)
-      : base;
-    return NextResponse.json({
-      ok: true,
-      subtotal: order.subtotal,
-      discount: order.discount,
-      shipping: order.shipping,
-      shippingName: rate ? (rate.company ? `${rate.company} ${rate.name}` : rate.name) : "",
-      total: order.total,
-      ...(order.coupon ?? {}),
-    }, { headers: NO_STORE });
+    const shippingCents = rate ? (thresholdFree ? 0 : rate.priceCents) : 0;
+    const order = priceOrder(
+      data.items,
+      shippingCents,
+      coupon
+        ? {
+            code: coupon.code,
+            kind: coupon.kind,
+            value: coupon.value,
+            discountCents: coupon.discountCents,
+          }
+        : null,
+    );
+    return NextResponse.json(
+      {
+        ok: true,
+        subtotal: order.subtotal,
+        discount: order.discount,
+        shipping: order.shipping,
+        shippingName: rate ? (rate.company ? `${rate.company} ${rate.name}` : rate.name) : "",
+        total: order.total,
+        freeShipping: thresholdFree,
+        ...(order.coupon ?? {}),
+      },
+      { headers: NO_STORE },
+    );
   } catch (err) {
     if (err instanceof PayError) {
       return NextResponse.json(payErrorBody(err), { status: err.status });

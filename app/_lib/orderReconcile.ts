@@ -2,6 +2,8 @@ import { createOrder, findOrderByReference, updateOrderPayment, type OrderRecord
 import { sendOrderEmail } from "./email";
 import { findCustomerByEmail, findCustomerById, type Customer } from "./customers";
 import { parseQuoteSnapshot } from "./shipping";
+import { syncCouponForOrder } from "./coupons";
+import { markRecoveryForOrder } from "./cartRecovery";
 
 export interface ReconcileResult {
   ok: boolean;
@@ -15,6 +17,15 @@ async function notifyPaid(reference: string) {
     if (order) await sendOrderEmail("paid", order);
   } catch (error) {
     console.error("Falha ao enviar e-mail de pagamento aprovado:", error);
+  }
+}
+
+async function notifyStatus(reference: string, kind: "cancelled" | "refunded") {
+  try {
+    const order = await findOrderByReference(reference);
+    if (order) await sendOrderEmail(kind, order);
+  } catch (error) {
+    console.error(`Falha ao enviar e-mail de pedido (${kind}):`, error);
   }
 }
 
@@ -109,8 +120,18 @@ async function applyToExisting(
       existing.paymentStatus,
     );
     if (updated > 0) {
+      try {
+        const current = await findOrderByReference(reference);
+        if (current) await syncCouponForOrder(current);
+      } catch (error) {
+        console.error("Reconciliação não sincronizou cupom:", reference, error);
+      }
       if (isPaidStatus(status) && !isPaidStatus(existing.paymentStatus)) {
         await notifyPaid(reference);
+      } else if (status === "cancelled" && existing.paymentStatus !== "cancelled") {
+        await notifyStatus(reference, "cancelled");
+      } else if (status === "refunded" && existing.paymentStatus !== "refunded") {
+        await notifyStatus(reference, "refunded");
       }
       return { ok: true, reason: "updated" };
     }
@@ -259,6 +280,21 @@ export async function reconcilePayment(payment: Record<string, unknown>): Promis
       error instanceof Error ? error.message : "erro",
     );
     return { ok: false, reason: "create" };
+  }
+  try {
+    const created = await findOrderByReference(reference);
+    if (created) {
+      await syncCouponForOrder(created);
+      if (status !== "rejected" && status !== "cancelled") {
+        await markRecoveryForOrder({
+          customerId: created.customerId,
+          email: created.email,
+          orderId: created.id,
+        });
+      }
+    }
+  } catch (error) {
+    console.error("Reconciliação não aplicou cupom/recuperação:", reference, error);
   }
   if (isPaidStatus(status)) await notifyPaid(reference);
   return { ok: true, reason: "created" };

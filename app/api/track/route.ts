@@ -4,6 +4,7 @@ import { analyticsSessionId } from "@/app/_lib/analyticsSession";
 import { currentCustomerSession } from "@/app/_lib/customerSession";
 import { createVisit, type VisitInput } from "@/app/_lib/store";
 import { originOk } from "@/app/_lib/pay";
+import { syncCartRecovery } from "@/app/_lib/cartRecovery";
 import { clientIp, rateLimit, tooManyRequests } from "@/app/_lib/rateLimit";
 
 const KINDS = new Set(["visit", "product_view", "cart", "checkout"]);
@@ -85,6 +86,13 @@ export async function POST(request: Request) {
       email,
       whatsapp,
     });
+    if ((kind === "cart" || kind === "checkout") && email) {
+      await syncCartRecovery({
+        email,
+        name: "",
+        items: cart,
+      }).catch(() => undefined);
+    }
   } catch (error) {
     // Analítica é best-effort: uma falha de banco não deve aparecer como erro
     // de console no navegador nem interromper a navegação, mas fica visível

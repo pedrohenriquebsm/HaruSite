@@ -35,13 +35,15 @@ automaticamente.
 ## Banco
 
 As migrações ficam em `db/migrations/` e são o schema oficial. O `wrangler.jsonc`
-da raiz só serve para aplicar migrações e ajustar medidas; ele não publica um
-Worker. O runner local controla o histórico em `schema_migrations`; o D1 remoto
+da raiz configura o Worker, o D1, os Cron Triggers e as migrações remotas. O runner local controla o histórico em `schema_migrations`; o D1 remoto
 usa a tabela própria do Wrangler (`d1_migrations`), então cada ambiente aplica
 as mesmas migrações uma única vez.
 
-O catálogo (nome, preço e disponibilidade) vive em `app/_data/products.ts`; o
-banco guarda apenas as medidas de embalagem por slug em `product_packages`.
+As migrações `015_order_tracking.sql` a `018_returns_refunds.sql` adicionam
+histórico do pedido, cupons/promoções, fila de e-mails/recuperação de carrinho,
+preferências/avaliações e devoluções/reembolsos. O catálogo (nome, preço e
+disponibilidade) vive em `app/_data/products.ts`; o banco guarda apenas as
+medidas de embalagem por slug em `product_packages`.
 Datas de negócio usam texto ISO-8601 UTC de largura fixa; OAuth e limitadores
 de taxa usam epoch em milissegundos. Informe as medidas de cada produto antes
 de cotar frete real (o painel do Melhor Envio exige embalagem verificada em
@@ -101,9 +103,17 @@ O painel mostra:
 - resumo com pedidos aprovados no mês, aguardando pagamento, pagos para
   enviar, ticket médio e últimos pedidos
 - pedidos com busca, filtros por pagamento/envio/período, paginação, exportação
-  CSV e detalhe com dados do cliente, itens, etiqueta/rastreio e status de envio
+  CSV e detalhe com dados do cliente, itens, etiqueta/rastreio, nota fiscal,
+  devoluções, reembolsos, histórico de e-mails e alertas para cancelar etiqueta
+  e NF-e após cancelamento/reembolso
+- devoluções e cancelamentos: fila com filtros por status/tipo, aprovação,
+  recusa, recebimento, reembolso pelo Mercado Pago e encerramento
+- cupons e promoções: percentual, valor fixo ou frete grátis, validade,
+  limite de uso, regra de primeiro pedido e limite de frete grátis
 - clientes com total de pedidos, total gasto, busca, exportação CSV e histórico
 - newsletter com confirmados/pendentes/descadastrados, busca e exportação CSV
+- e-mails: log de entregas, processamento manual do agendador, recuperação de
+  carrinho, avaliações pós-compra e descadastros
 - sessões que abriram o site, cestas com produto e sem compra, e quem viu
   produto sem comprar
 
@@ -148,6 +158,109 @@ pagamento e pedido, sem cobrar duas vezes.
 O preço cobrado é o do catálogo no servidor (`p1` 4200, `p2` 7500, `p4` 14500
 centavos). O valor que o navegador manda é ignorado.
 
+## Cupons e promoções
+
+O admin gerencia cupons em `/coupons` (`/api/admin/coupons` e
+`/api/admin/coupons/[id]`) e configura o limite de frete grátis em
+`/api/admin/coupons/settings`. O checkout valida o cupom no servidor em
+`/api/pay/quote` e `/api/pay/process`; o navegador nunca define o desconto.
+
+- Tipos: percentual, valor fixo e frete grátis.
+- Limites: valor mínimo do pedido, quantidade máxima de usos, primeira compra
+  e período de validade (ISO UTC).
+- Resgates ficam em `coupon_redemptions`, associados ao pedido por
+  `order_id`/`order_reference`, e são liberados quando o pedido é cancelado ou
+  integralmente reembolsado.
+- O frete grátis é calculado sobre o subtotal depois do desconto; a mesma regra
+  vale para `/api/shipping/quote` e para a cotação do pagamento.
+- Replays idempotentes devolvem o pedido já criado sem revalidar a
+  disponibilidade do cupom.
+
+## Conta, pedidos e pós-compra
+
+A conta sem senha fica em `/conta`, com histórico paginado, detalhe em
+`/conta/pedidos/[referencia]`, linha do tempo (`order_events`), rastreio e
+recompra. O detalhe permite solicitar cancelamento antes do envio e devolução
+em até 7 dias após a entrega, com seleção de itens, motivo, detalhes e código
+de devolução.
+
+Rotas novas do cliente:
+
+- `GET/POST/PATCH /api/account/orders/[reference]/returns`: devoluções,
+  cancelamentos e código de logística reversa.
+- `GET/POST /api/preferences`: preferências de e-mail assinadas por HMAC
+  (`?e=&t=`, com `optout=1` para descadastro).
+- `POST /api/feedback`: avaliação pós-compra assinada (`/avaliar/[reference]`).
+- `POST /api/cart/recovery/[token]`: restaura a sacola
+  (`/carrinho/recuperar/[token]`) e marca o link como aberto.
+
+A página `/preferencias` controla cuidados, avaliações e lembretes de carrinho;
+e-mails transacionais do pedido continuam sendo enviados. A página
+`/avaliar/[reference]` aceita nota de 1 a 5 e comentário opcional, e o admin vê
+as avaliações em `/emails`.
+
+## Devoluções, cancelamentos e reembolsos
+
+- Cancelamento: pedidos pagos e ainda não enviados. O cliente solicita, o admin
+  aprova e reembolsa integralmente pelo Mercado Pago.
+- Devolução: pedidos entregues dentro de 7 dias corridos, conforme o CDC
+  (art. 49). O cliente escolhe itens e motivo; o admin aprova, orienta a
+  postagem, marca o recebimento e reembolsa.
+- O valor do reembolso usa o preço dos itens, desconto do cupom rateado e frete
+  quando todos os itens são devolvidos, limitado ao total ainda não reembolsado.
+- Reembolsos ficam em `order_refunds` com status `pending`, `processing`,
+  `succeeded`, `failed` ou `cancelled`, ID de reembolso do Mercado Pago, erro e
+  chave de idempotência persistida. Triggers do banco impedem que a soma dos
+  reembolsos ativos ultrapasse o total do pedido.
+- Depois de cancelar/reembolsar, o admin vê um alerta no pedido para cancelar a
+  etiqueta ativa e a NF-e autorizada, quando houver.
+
+## E-mails, cron e recuperação de carrinho
+
+Os e-mails transacionais de pedido (recebido, pagamento aprovado, enviado,
+entregue, cancelado, reembolsado, devolução solicitada/aprovada/recebida/
+reembolsada/recusada) são enviados na hora e deduplicados por `email_deliveries`.
+Falhas transitórias ficam pendentes com tentativa e chave de idempotência do
+Resend.
+
+O agendador (`app/_lib/emailJobs.ts`) também:
+
+- envia cuidados 3 dias após a entrega e pedido de avaliação 7 dias após a
+  entrega, respeitando descadastros;
+- salva carrinhos de clientes autenticados em `cart_recoveries` e envia lembretes
+  após 1 hora e 24 horas, sem repetir, expirando após 14 dias e cancelando
+  quando o pedido é criado ou o e-mail é descadastrado;
+- é executado por `GET/POST /api/cron` (requer `CRON_SECRET` via
+  `x-cron-secret`/Bearer; em produção sem segredo, exige sessão admin; em
+  desenvolvimento fica aberto) e pelo botão "Processar agora" do admin em
+  `/emails` (`POST /api/admin/emails/run`).
+
+O Worker na Cloudflare usa `cloudflare-worker.mjs` como entrypoint: ele
+reexporta o handler do OpenNext e adiciona o evento `scheduled` para o Cron
+Trigger de 15 em 15 minutos configurado em `wrangler.jsonc`, chamando
+`/api/cron` pelo service binding `WORKER_SELF_REFERENCE`. Alternativamente,
+configure um cron externo para chamar `https://harunaturais.com.br/api/cron`
+com o mesmo segredo.
+
+Variáveis novas (além dos IDs já existentes):
+
+| Variável | Para quê |
+| --- | --- |
+| `RESEND_TEMPLATE_PEDIDO_ENTREGUE` | Template de pedido entregue. |
+| `RESEND_TEMPLATE_PEDIDO_CANCELADO` | Template de pedido cancelado. |
+| `RESEND_TEMPLATE_PEDIDO_REEMBOLSADO` | Template de pedido reembolsado. |
+| `RESEND_TEMPLATE_DEVOLUCAO_SOLICITADA` | Template de solicitação de devolução recebida. |
+| `RESEND_TEMPLATE_DEVOLUCAO_APROVADA` | Template de devolução/cancelamento aprovado. |
+| `RESEND_TEMPLATE_DEVOLUCAO_RECEBIDA` | Template de produto devolvido recebido. |
+| `RESEND_TEMPLATE_DEVOLUCAO_REEMBOLSADA` | Template de devolução reembolsada. |
+| `RESEND_TEMPLATE_DEVOLUCAO_RECUSADA` | Template de solicitação recusada. |
+| `RESEND_TEMPLATE_CUIDADOS` | Template de cuidados pós-compra. |
+| `RESEND_TEMPLATE_AVALIACAO` | Template de avaliação pós-compra. |
+| `RESEND_TEMPLATE_CARRINHO_1` | Template do primeiro lembrete de carrinho. |
+| `RESEND_TEMPLATE_CARRINHO_2` | Template do segundo lembrete de carrinho. |
+| `EMAIL_TOKEN_SECRET` | Segredo dos links de preferências/avaliação (fallback: `ADMIN_SESSION_SECRET`). |
+| `CRON_SECRET` | Segredo do endpoint `/api/cron` e do Cron Trigger. |
+
 ## Nota fiscal (NFelo)
 
 NF-e modelo 55 pelo [NFelo](https://nfelo.com.br/docs). A nota é emitida no
@@ -174,9 +287,11 @@ Webhook: `https://harunaturais.com.br/api/nfelo/webhook` (eventos
 
 Pedidos disparam e-mails por templates publicados no Resend: `pedido-recebido`
 (no checkout, aguardando pagamento), `pagamento-aprovado` (webhook/consulta do
-Mercado Pago) e `pedido-enviado` (quando o admin marca o envio). O envio é
-best-effort: falha de e-mail não derruba checkout, webhook nem painel, e fica
-no log do servidor com o ID do Resend.
+Mercado Pago), `pedido-enviado` (quando o admin marca o envio), `entregue`,
+`cancelado`, `reembolsado` e os avisos de devolução. Cuidados, avaliação e
+lembretes de carrinho são agendados e passam pelo log `email_deliveries`.
+O envio é best-effort: falha de e-mail não derruba checkout, webhook nem
+painel, e fica no log do servidor e no admin em `/emails` com o ID do Resend.
 
 As Cartas usam dupla confirmação: o formulário grava em `newsletter_signups`
 (migrações `006_newsletter.sql` a `012_model_cleanup.sql`), envia
@@ -201,7 +316,9 @@ grava o perfil. Tokens de login e de sessão ficam apenas em hash no banco.
 | `RESEND_FROM_MAIL` | Remetente dos pedidos (`HARU <pedidos@mail...>`). |
 | `RESEND_FROM_ACESSO` | Remetente do link de acesso (`HARU <acesso@mail...>`); opcional. |
 | `RESEND_TEMPLATE_ACESSO` | Template do link de acesso à conta (`acesso-link`). |
-| `RESEND_TEMPLATE_*` | IDs dos templates publicados no Resend. |
+| `RESEND_TEMPLATE_*` | IDs dos templates publicados no Resend (pedidos, devoluções, cuidados, avaliação e carrinho). |
+| `EMAIL_TOKEN_SECRET` | Assina links de preferências/avaliação (fallback: `ADMIN_SESSION_SECRET`). |
+| `CRON_SECRET` | Autentica `/api/cron` e o Cron Trigger do Worker. |
 | `RESEND_CARTAS_API_KEY` | Chave só de envio restrita a `news.harunaturais.com.br`. |
 | `RESEND_FROM_CARTAS` | Remetente das Cartas (`HARU <cartas@news...>`). |
 | `SITE_URL` | URL pública da loja nos links dos e-mails. |
@@ -250,3 +367,5 @@ necessárias fora do Worker.
 - Chaves de produção do Mercado Pago e `MP_PUBLIC_BASE`.
 - Credenciais de produção do Melhor Envio e medidas conferidas de cada produto.
 - Nota fiscal.
+- Publicar no Resend os templates novos e preencher os IDs em `wrangler.jsonc`/segredos.
+- Configurar `EMAIL_TOKEN_SECRET` e `CRON_SECRET` no Worker (`wrangler secret put`).

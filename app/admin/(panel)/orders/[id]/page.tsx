@@ -3,6 +3,14 @@ import { notFound } from "next/navigation";
 import { requireAdmin } from "@/app/_lib/requireAdmin";
 import { findOrderById, findShipmentRecord } from "@/app/_lib/store";
 import { environment as shipmentEnvironment } from "@/app/_lib/melhor-envio";
+import { listOrderReturns } from "@/app/_lib/returns";
+import { listRefundsForOrder } from "@/app/_lib/refunds";
+import { listOrderDeliveries } from "@/app/_lib/emailJobs";
+import {
+  REFUND_STATUS_LABEL,
+  RETURN_KIND_LABEL,
+  RETURN_STATUS_LABEL,
+} from "@/app/_lib/orderStatus";
 import ShippingForm from "../../../_components/shippingForm";
 import ShipmentActions from "../../../_components/shipmentActions";
 import InvoiceActions from "../../../_components/invoiceActions";
@@ -62,9 +70,25 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
     () => undefined,
   );
   const nfe = nfeloConfig();
-  const invoice = nfe.ok ? await findInvoice(order.id, nfe.ambiente).catch(() => undefined) : undefined;
+  const [invoice, orderReturns, refunds, deliveries] = await Promise.all([
+    nfe.ok ? findInvoice(order.id, nfe.ambiente).catch(() => undefined) : Promise.resolve(undefined),
+    listOrderReturns(order.id).catch(() => []),
+    listRefundsForOrder(order.id).catch(() => []),
+    listOrderDeliveries(order.id).catch(() => []),
+  ]);
   const items = parseJson<Line[]>(order.itemsJson, []);
   const address = parseJson<Address>(order.addressJson, {});
+  const terminalOrder =
+    order.paymentStatus === "refunded" ||
+    order.paymentStatus === "cancelled" ||
+    order.shippingStatus === "cancelled" ||
+    order.refundedCents >= order.totalCents;
+  const shipmentOpen = Boolean(
+    shipment && !["delivered", "canceled", "cancelled", "released"].includes(shipment.status),
+  );
+  const invoiceOpen = invoice?.status === "authorized";
+  const needsShipmentCancel = terminalOrder && shipmentOpen;
+  const needsInvoiceCancel = terminalOrder && invoiceOpen;
 
   return (
     <>
@@ -101,6 +125,37 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
           ) : null}
         </p>
       </div>
+
+      {needsShipmentCancel || needsInvoiceCancel ? (
+        <section
+          role="alert"
+          className="flex flex-col gap-2 border border-warning/40 bg-warning/10 p-4 text-sm"
+        >
+          <p className="font-medium text-olive-deep">
+            Pedido cancelado, reembolsado ou devolvido: confira as pendências abaixo.
+          </p>
+          <ul className="flex list-disc flex-col gap-1 pl-5 text-muted">
+            {needsShipmentCancel ? (
+              <li>
+                A etiqueta ainda está ativa ({shipment?.status}). Cancele a etiqueta no bloco{" "}
+                <a href="#envio" className="text-olive-deep underline underline-offset-4">
+                  Envio e etiqueta
+                </a>{" "}
+                para evitar cobrança.
+              </li>
+            ) : null}
+            {needsInvoiceCancel ? (
+              <li>
+                A nota fiscal está autorizada. Cancele a NF-e no bloco{" "}
+                <a href="#nota-fiscal" className="text-olive-deep underline underline-offset-4">
+                  Nota fiscal
+                </a>{" "}
+                com o motivo do cancelamento.
+              </li>
+            ) : null}
+          </ul>
+        </section>
+      ) : null}
 
       <section className="grid grid-cols-1 gap-4 md:grid-cols-2">
         <div className="flex flex-col gap-2 border border-black/10 bg-white/40 p-4 text-sm sm:p-5">
@@ -156,7 +211,7 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
         </div>
       </section>
 
-      <section className="flex flex-col gap-4 border border-black/10 bg-white/40 p-4 text-sm sm:p-5">
+      <section id="envio" className="flex flex-col gap-4 border border-black/10 bg-white/40 p-4 text-sm sm:p-5">
         <div className="flex flex-wrap items-center gap-2">
           <h2 className="font-[Cormorant_Garamond_Variable] text-2xl font-medium text-olive-deep">
             Envio e etiqueta
@@ -200,7 +255,7 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
         )}
         <ShippingForm id={order.id} current={order.shippingStatus} />
       </section>
-      <section className="flex flex-col gap-3 border border-black/10 bg-white/40 p-4 text-sm sm:p-5">
+      <section id="nota-fiscal" className="flex flex-col gap-3 border border-black/10 bg-white/40 p-4 text-sm sm:p-5">
         <div className="flex flex-wrap items-center gap-2">
           <h2 className="font-[Cormorant_Garamond_Variable] text-2xl font-medium text-olive-deep">
             Nota fiscal
@@ -240,6 +295,127 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
               hasDocument={Boolean(order.paymentId)}
             />
           </>
+        )}
+      </section>
+
+      <section className="flex flex-col gap-3 border border-black/10 bg-white/40 p-4 text-sm sm:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-[Cormorant_Garamond_Variable] text-2xl font-medium text-olive-deep">
+            Devoluções e cancelamentos
+          </h2>
+          <Link href="/returns" className="text-xs uppercase tracking-widest text-muted underline underline-offset-4">
+            Fila de devoluções
+          </Link>
+        </div>
+        {orderReturns.length ? (
+          <ul className="flex flex-col gap-2">
+            {orderReturns.map((item) => (
+              <li key={item.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-black/10 pb-2 last:border-b-0 last:pb-0">
+                <div>
+                  <p className="font-medium">
+                    {RETURN_KIND_LABEL[item.kind] || item.kind} ·{" "}
+                    {RETURN_STATUS_LABEL[item.status] || item.status}
+                  </p>
+                  <p className="text-xs text-muted">
+                    Solicitado em {new Date(item.createdAt).toLocaleString("pt-BR")} ·{" "}
+                    {brl(item.approvedAmountCents ?? item.requestedAmountCents)}
+                    {item.details ? ` · ${item.details}` : ""}
+                  </p>
+                  {item.adminNote ? <p className="text-xs text-muted">Obs.: {item.adminNote}</p> : null}
+                </div>
+                <Link href={`/returns/${item.id}`} className="btn btn-ghost btn-sm text-xs uppercase tracking-widest text-olive-deep">
+                  Abrir →
+                </Link>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-muted">Nenhuma solicitação de devolução ou cancelamento.</p>
+        )}
+      </section>
+
+      <section className="flex flex-col gap-3 border border-black/10 bg-white/40 p-4 text-sm sm:p-5">
+        <h2 className="font-[Cormorant_Garamond_Variable] text-2xl font-medium text-olive-deep">
+          Reembolsos
+        </h2>
+        {order.refundedCents > 0 ? (
+          <p className="text-xs text-muted">Total já reembolsado: {brl(order.refundedCents)}</p>
+        ) : null}
+        {refunds.length ? (
+          <div className="overflow-x-auto">
+            <table className="table table-sm w-full min-w-[620px] text-left">
+              <thead>
+                <tr className="text-xs uppercase tracking-wider text-muted">
+                  <th className="py-2">Data</th>
+                  <th>Valor</th>
+                  <th>Status</th>
+                  <th>Motivo</th>
+                  <th>Mercado Pago</th>
+                </tr>
+              </thead>
+              <tbody>
+                {refunds.map((refund) => (
+                  <tr key={refund.id} className="border-black/10">
+                    <td className="whitespace-nowrap py-2 text-muted">
+                      {new Date(refund.createdAt).toLocaleString("pt-BR")}
+                    </td>
+                    <td className="whitespace-nowrap">{brl(refund.amountCents)}</td>
+                    <td>{REFUND_STATUS_LABEL[refund.status] || refund.status}</td>
+                    <td>{refund.reason || "—"}</td>
+                    <td className="text-xs text-muted">
+                      {refund.mpRefundId ? `ID ${refund.mpRefundId}` : ""}
+                      {refund.error ? ` ${refund.error}` : ""}
+                      {!refund.mpRefundId && !refund.error ? "—" : ""}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <p className="text-muted">Nenhum reembolso registrado.</p>
+        )}
+      </section>
+
+      <section className="flex flex-col gap-3 border border-black/10 bg-white/40 p-4 text-sm sm:p-5">
+        <h2 className="font-[Cormorant_Garamond_Variable] text-2xl font-medium text-olive-deep">
+          E-mails do pedido
+        </h2>
+        {deliveries.length ? (
+          <div className="overflow-x-auto">
+            <table className="table table-sm w-full min-w-[760px] text-left">
+              <thead>
+                <tr className="text-xs uppercase tracking-wider text-muted">
+                  <th className="py-2">Tipo</th>
+                  <th>Status</th>
+                  <th>Agendado</th>
+                  <th>Enviado</th>
+                  <th>Tentativas</th>
+                  <th>Erro</th>
+                </tr>
+              </thead>
+              <tbody>
+                {deliveries.map((delivery) => (
+                  <tr key={delivery.id} className="border-black/10">
+                    <td className="py-2">{delivery.kind}</td>
+                    <td>{delivery.status}</td>
+                    <td className="whitespace-nowrap text-xs text-muted">
+                      {new Date(delivery.scheduledFor).toLocaleString("pt-BR")}
+                    </td>
+                    <td className="whitespace-nowrap text-xs text-muted">
+                      {delivery.sentAt ? new Date(delivery.sentAt).toLocaleString("pt-BR") : "—"}
+                    </td>
+                    <td>{delivery.attempts}</td>
+                    <td className="max-w-[260px] truncate text-xs text-muted" title={delivery.lastError}>
+                      {delivery.lastError || "—"}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <p className="text-muted">Nenhum e-mail registrado para este pedido.</p>
         )}
       </section>
     </>

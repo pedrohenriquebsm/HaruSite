@@ -4,6 +4,14 @@ import { db } from "./db";
 export const VISIT_RETENTION_DAYS = 90;
 /** Payloads de webhook de envio ficam um ano para auditoria/rastreio. */
 export const SHIPMENT_EVENT_RETENTION_DAYS = 365;
+/** Log de entregas de e-mail concluídas fica seis meses para diagnóstico. */
+export const EMAIL_DELIVERY_RETENTION_DAYS = 180;
+/** Recuperações de carrinho encerradas ficam seis meses para métricas. */
+export const CART_RECOVERY_RETENTION_DAYS = 180;
+/** Avaliações pós-compra acompanham o pedido por até cinco anos. */
+export const FEEDBACK_RETENTION_DAYS = 5 * 365;
+/** Descadastros antigos só saem se o e-mail não tiver mais cadastro/pedido. */
+export const OPT_OUT_RETENTION_DAYS = 5 * 365;
 const TOKEN_RETENTION_DAYS = 7;
 const PURGE_INTERVAL_MS = 60 * 60_000;
 
@@ -16,13 +24,18 @@ export interface PurgeResult {
   newsletterPending: number;
   visits: number;
   shipmentEvents: number;
+  emailDeliveries: number;
+  cartRecoveries: number;
+  orderFeedback: number;
+  emailOptOuts: number;
 }
 
 /**
  * Expurgo dos dados que já cumpriram a finalidade (LGPD): tokens e sessões
  * expirados, limitadores antigos, inscrições pendentes vencidas, eventos de
- * navegação além da retenção e webhooks antigos. Pedidos não são apagados
- * (guarda fiscal/consumerista).
+ * navegação além da retenção, webhooks antigos, logs de e-mails concluídos,
+ * recuperações encerradas e avaliações antigas. Pedidos, devoluções e
+ * reembolsos não são apagados (guarda fiscal/consumerista).
  */
 export async function purgeExpiredData(now = new Date()): Promise<PurgeResult> {
   const iso = now.toISOString();
@@ -34,6 +47,18 @@ export async function purgeExpiredData(now = new Date()): Promise<PurgeResult> {
   ).toISOString();
   const shipmentEventCutoff = new Date(
     now.getTime() - SHIPMENT_EVENT_RETENTION_DAYS * 86_400_000,
+  ).toISOString();
+  const emailDeliveryCutoff = new Date(
+    now.getTime() - EMAIL_DELIVERY_RETENTION_DAYS * 86_400_000,
+  ).toISOString();
+  const cartRecoveryCutoff = new Date(
+    now.getTime() - CART_RECOVERY_RETENTION_DAYS * 86_400_000,
+  ).toISOString();
+  const feedbackCutoff = new Date(
+    now.getTime() - FEEDBACK_RETENTION_DAYS * 86_400_000,
+  ).toISOString();
+  const optOutCutoff = new Date(
+    now.getTime() - OPT_OUT_RETENTION_DAYS * 86_400_000,
   ).toISOString();
   const ms = now.getTime();
 
@@ -69,6 +94,28 @@ export async function purgeExpiredData(now = new Date()): Promise<PurgeResult> {
     "DELETE FROM shipment_events WHERE received_at<?",
     [shipmentEventCutoff],
   );
+  const emailDeliveries = await db.run(
+    `DELETE FROM email_deliveries
+     WHERE status IN ('sent','failed','cancelled')
+       AND COALESCE(sent_at, updated_at, created_at)<?`,
+    [emailDeliveryCutoff],
+  );
+  const cartRecoveries = await db.run(
+    `DELETE FROM cart_recoveries
+     WHERE status<>'active' AND updated_at<?`,
+    [cartRecoveryCutoff],
+  );
+  const orderFeedback = await db.run(
+    "DELETE FROM order_feedback WHERE updated_at<?",
+    [feedbackCutoff],
+  );
+  const emailOptOuts = await db.run(
+    `DELETE FROM email_opt_outs
+     WHERE created_at<?
+       AND NOT EXISTS (SELECT 1 FROM customers c WHERE lower(c.email)=lower(email_opt_outs.email))
+       AND NOT EXISTS (SELECT 1 FROM orders o WHERE lower(o.email)=lower(email_opt_outs.email))`,
+    [optOutCutoff],
+  );
 
   return {
     loginTokens: loginTokens.changes,
@@ -79,6 +126,10 @@ export async function purgeExpiredData(now = new Date()): Promise<PurgeResult> {
     newsletterPending: newsletterPending.changes,
     visits: visits.changes,
     shipmentEvents: shipmentEvents.changes,
+    emailDeliveries: emailDeliveries.changes,
+    cartRecoveries: cartRecoveries.changes,
+    orderFeedback: orderFeedback.changes,
+    emailOptOuts: emailOptOuts.changes,
   };
 }
 

@@ -15,3 +15,25 @@ export function adminUrl() {
   if (configured) return configured.replace(/\/+$/, "");
   return `https://${adminHost()}`;
 }
+
+/** Aceita apenas caminho relativo do próprio site, sem virar redirect aberto. */
+export function safeNextPath(value: unknown): string {
+  const raw = String(value ?? "").trim();
+  if (
+    !raw ||
+    raw.length > 240 ||
+    !raw.startsWith("/") ||
+    raw.startsWith("//") ||
+    raw.includes("\\") ||
+    /[\u0000-\u001f]/.test(raw)
+  ) {
+    return "";
+  }
+  try {
+    const parsed = new URL(raw, "https://haru.local");
+    if (parsed.origin !== "https://haru.local") return "";
+    return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+  } catch {
+    return "";
+  }
+}

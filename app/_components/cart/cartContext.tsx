@@ -25,6 +25,8 @@ interface CartContextValue {
   view: "cart" | "check";
   setView: (view: "cart" | "check") => void;
   add: (product: ProductShape) => void;
+  addItems: (lines: { slug: string; qty: number }[]) => void;
+  replaceItems: (lines: { slug: string; qty: number }[]) => void;
   remove: (slug: string) => void;
   increase: (slug: string) => void;
   decrease: (slug: string) => void;
@@ -259,6 +261,47 @@ export function CartProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
+  const addItems = useCallback((lines: { slug: string; qty: number }[]) => {
+    setItems((prev) => {
+      const next = [...prev];
+      for (const line of lines) {
+        const product = PRODUCTS.find((item) => item.slug === line.slug && item.available);
+        const qty = Math.floor(Number(line.qty) || 0);
+        if (!product || qty < 1) continue;
+        const index = next.findIndex((item) => item.slug === product.slug);
+        if (index >= 0) {
+          next[index] = { ...next[index], qty: Math.min(next[index].qty + qty, 9) };
+        } else {
+          next.push({
+            slug: product.slug,
+            id: product.id,
+            price: product.price,
+            image: product.gallery[0],
+            qty: Math.min(qty, 9),
+          });
+        }
+      }
+      return next;
+    });
+  }, []);
+
+  const replaceItems = useCallback((lines: { slug: string; qty: number }[]) => {
+    const next: CartLine[] = [];
+    for (const line of lines) {
+      const product = PRODUCTS.find((item) => item.slug === line.slug && item.available);
+      const qty = Math.floor(Number(line.qty) || 0);
+      if (!product || qty < 1) continue;
+      next.push({
+        slug: product.slug,
+        id: product.id,
+        price: product.price,
+        image: product.gallery[0],
+        qty: Math.min(qty, 9),
+      });
+    }
+    setItems(next);
+  }, []);
+
   const remove = useCallback((slug: string) => {
     setItems((prev) => prev.filter((l) => l.slug !== slug));
   }, []);
@@ -315,6 +358,8 @@ export function CartProvider({ children }: { children: ReactNode }) {
       view,
       setView,
       add,
+      addItems,
+      replaceItems,
       remove,
       increase,
       decrease,
@@ -332,6 +377,8 @@ export function CartProvider({ children }: { children: ReactNode }) {
       isOpen,
       view,
       add,
+      addItems,
+      replaceItems,
       remove,
       increase,
       decrease,

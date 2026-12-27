@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { saveCustomerCart } from "@/app/_lib/customers";
 import { currentCustomerSession } from "@/app/_lib/customerSession";
 import { originOk } from "@/app/_lib/pay";
+import { syncCartRecovery } from "@/app/_lib/cartRecovery";
 
 export async function PUT(request: Request) {
   if (!originOk(request)) {
@@ -17,6 +18,14 @@ export async function PUT(request: Request) {
       return NextResponse.json({ ok: false, error: "auth" }, { status: 401 });
     }
     const cart = await saveCustomerCart(session.customer.id, data.items);
+    await syncCartRecovery({
+      customerId: session.customer.id,
+      email: session.customer.email,
+      name: session.customer.name,
+      items: data.items,
+    }).catch((error) => {
+      console.error("Falha ao atualizar recuperação de carrinho:", error);
+    });
     return NextResponse.json({ ok: true, cart });
   } catch (error) {
     console.error("Falha ao salvar carrinho do cliente:", error);
